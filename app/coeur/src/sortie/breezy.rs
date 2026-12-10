@@ -472,3 +472,7 @@ fn crc32(donnees: &[u8]) -> u32 {
 
 #[cfg(test)]
 mod tests;
+
+#[cfg(test)]
+#[path = "../../verif/constat_38.rs"]
+mod verif_constat_38;

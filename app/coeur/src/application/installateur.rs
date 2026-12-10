@@ -980,3 +980,7 @@ mod tests {
         );
     }
 }
+
+#[cfg(test)]
+#[path = "../../verif/constat_12.rs"]
+mod verif_constat_12;

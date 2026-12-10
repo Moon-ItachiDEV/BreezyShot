@@ -1561,3 +1561,7 @@ fn prise_en_erreur() {
     );
     assert!(b.fil.perdue.is_none());
 }
+
+#[cfg(test)]
+#[path = "../../../verif/constat_02.rs"]
+mod verif_constat_02;

@@ -1572,3 +1572,7 @@ mod tests {
         assert!(ecouter_molette(|_| {}).is_err());
     }
 }
+
+#[cfg(test)]
+#[path = "../../../verif/constat_16.rs"]
+mod verif_constat_16;
