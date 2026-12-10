@@ -1,0 +1,99 @@
+name: Vérification des constats
+
+# Branche de vérification seulement : compile et lance les tests `constat_*` (relecture du
+# projet) et l'essai du constat 01 sur le .exe construit. Les résultats sont publiés en
+# annotations (lisibles sans connexion pour un dépôt public).
+on:
+  push:
+    branches:
+      - 'resultats-verif-constats'
+      - 'moon/relecture-complete-du-projet-32f74d'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: verif-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  windows:
+    name: Constats (Windows)
+    runs-on: windows-latest
+    timeout-minutes: 90
+    defaults:
+      run:
+        shell: pwsh
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Rust
+        uses: dtolnay/rust-toolchain@1.97.0
+
+      - name: Cache Rust
+        uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: app/coeur
+
+      - name: Node
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+
+      - name: Compiler les tests
+        working-directory: app/coeur
+        run: |
+          function Annoncer($titre, $texte, $niveau) {
+            $t = $texte -replace "`r", ''
+            for ($i = 0; $i -lt $t.Length -and $i -lt 30000; $i += 2900) {
+              $m = $t.Substring($i, [Math]::Min(2900, $t.Length - $i)) -replace '%', '%25' -replace "`n", '%0A'
+              Write-Output "::${niveau} title=${titre}-$([int]($i / 2900))::$m"
+            }
+          }
+          cargo test --locked --no-run --message-format short 2>&1 | Tee-Object -FilePath compile.txt
+          if ($LASTEXITCODE -ne 0) {
+            $e = (Get-Content compile.txt | Where-Object { $_ -match '(error|warning: unused)' -and $_ -notmatch '^\s*Compiling' }) -join "`n"
+            Annoncer 'compilation' $e 'error'
+            exit 1
+          }
+          cargo build --locked --bin breezyshot
+
+      - name: Lancer les tests des constats
+        working-directory: app/coeur
+        env:
+          RUST_BACKTRACE: '0'
+        run: |
+          function Annoncer($titre, $texte, $niveau) {
+            $t = $texte -replace "`r", ''
+            for ($i = 0; $i -lt $t.Length -and $i -lt 29000; $i += 2900) {
+              $m = $t.Substring($i, [Math]::Min(2900, $t.Length - $i)) -replace '%', '%25' -replace "`n", '%0A'
+              Write-Output "::${niveau} title=${titre}-$([int]($i / 2900))::$m"
+            }
+          }
+          cargo test --locked --no-fail-fast constat_ -- --test-threads=1 2>&1 | Tee-Object -FilePath res.txt
+          $l = Get-Content res.txt
+          $resume = @()
+          foreach ($x in $l) { if ($x -match '^test (\S*constat_\S+) \.\.\. (\S+)') { $resume += "$($Matches[2]) $($Matches[1])" } }
+          $echecs = @()
+          for ($i = 0; $i -lt $l.Count; $i++) {
+            if ($l[$i] -match '^---- (\S+) stdout ----') {
+              $n = $Matches[1]; $corps = @()
+              for ($j = $i + 1; $j -lt $l.Count -and $j -lt $i + 14 -and $l[$j] -notmatch '^(---- |failures:|note: run with)'; $j++) { if ($l[$j].Trim()) { $corps += $l[$j].Trim() } }
+              $txt = ($corps -join ' | ')
+              if ($txt.Length -gt 600) { $txt = $txt.Substring(0, 600) }
+              $echecs += "$n => $txt"
+            }
+          }
+          Annoncer 'resultats' ($resume -join "`n") 'notice'
+          Annoncer 'echecs' ($echecs -join "`n") 'warning'
+          exit 0
+
+      - name: Constat 01 (imports du .exe)
+        run: |
+          $o = node essais/verif/constat_01.cjs app/coeur/target/debug/breezyshot.exe 2>&1 | Out-String
+          Write-Output $o
+          $m = ($o -replace "`r", '' -replace '%', '%25' -replace "`n", '%0A')
+          if ($m.Length -gt 2900) { $m = $m.Substring($m.Length - 2900) }
+          Write-Output "::notice title=constat-01::$m"
+          exit 0

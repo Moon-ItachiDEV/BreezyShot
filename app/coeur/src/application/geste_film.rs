@@ -3356,3 +3356,15 @@ fn creer_gif(
 
 #[cfg(test)]
 mod tests;
+
+#[cfg(test)]
+#[path = "../../verif/constat_06.rs"]
+mod verif_constat_06;
+
+#[cfg(test)]
+#[path = "../../verif/constat_34.rs"]
+mod verif_constat_34;
+
+#[cfg(test)]
+#[path = "../../verif/constat_35.rs"]
+mod verif_constat_35;

@@ -1284,3 +1284,7 @@ mod tests {
         assert!(!actions_film(Sorte::Gif).is_empty());
     }
 }
+
+#[cfg(test)]
+#[path = "../../verif/constat_25.rs"]
+mod verif_constat_25;
