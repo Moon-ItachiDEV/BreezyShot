@@ -47,6 +47,7 @@ fn fichier_forge() -> Vec<u8> {
 }
 
 #[test]
+#[ignore = "constat de relecture : échoue tant que le défaut existe (workflow verif-constats)"]
 fn constat_38_breezy_transparent_manifeste_faux_ne_sort_pas_en_noir() {
     let dossier = tempfile::tempdir().expect("HARNAIS : dossier temporaire");
     let source = dossier.path().join("forge.breezy");

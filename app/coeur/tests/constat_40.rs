@@ -37,6 +37,7 @@ fn avec_variable<T>(variable: &str, valeur: &str, f: impl FnOnce() -> T) -> T {
 }
 
 #[test]
+#[ignore = "constat de relecture : échoue tant que le défaut existe (workflow verif-constats)"]
 fn constat_40_capturable_sans_dossier_d_essai_sans_effet() {
     let actif = avec_variable(systeme::VARIABLE_CAPTURABLE, "1", systeme::essai_capturable);
     assert!(
@@ -47,6 +48,7 @@ fn constat_40_capturable_sans_dossier_d_essai_sans_effet() {
 }
 
 #[test]
+#[ignore = "constat de relecture : échoue tant que le défaut existe (workflow verif-constats)"]
 fn constat_40_sans_texte_sans_dossier_d_essai_sans_effet() {
     let actif = avec_variable(
         systeme::texte::VARIABLE_SANS_TEXTE,
@@ -61,6 +63,7 @@ fn constat_40_sans_texte_sans_dossier_d_essai_sans_effet() {
 }
 
 #[test]
+#[ignore = "constat de relecture : échoue tant que le défaut existe (workflow verif-constats)"]
 fn constat_40_libre_octets_sans_dossier_d_essai_sans_effet() {
     let dossier = tempfile::tempdir().expect("HARNAIS : dossier temporaire");
     let lu = avec_variable(systeme::installation::VARIABLE_LIBRE, "123", || {
@@ -76,6 +79,7 @@ fn constat_40_libre_octets_sans_dossier_d_essai_sans_effet() {
 }
 
 #[test]
+#[ignore = "constat de relecture : échoue tant que le défaut existe (workflow verif-constats)"]
 fn constat_40_sans_webview2_sans_dossier_d_essai_sans_effet() {
     let reel = {
         let _garde = UN_A_LA_FOIS.lock().unwrap_or_else(|e| e.into_inner());

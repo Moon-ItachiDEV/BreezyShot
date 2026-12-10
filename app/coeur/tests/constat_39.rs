@@ -18,6 +18,7 @@ use breezyshot::systeme::gel::Pixels;
 /// temporaire. Attendu : la liste ne dépasse jamais `RECENTS_MAX` (le plus grand choix
 /// du réglage, « la liste de l'historique ne montre jamais davantage »).
 #[test]
+#[ignore = "constat de relecture : échoue tant que le défaut existe (workflow verif-constats)"]
 fn constat_39_recents_liste_bornee_a_recents_max() {
     let racine = tempfile::tempdir().expect("HARNAIS : dossier temporaire");
     let recents = racine.path().join("Recents");

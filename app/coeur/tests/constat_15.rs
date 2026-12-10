@@ -33,6 +33,7 @@ const WIN_MAJ: ModificateursWin = ModificateursWin {
 };
 
 #[test]
+#[ignore = "constat de relecture : échoue tant que le défaut existe (workflow verif-constats)"]
 fn constat_15_repetitions_de_s_apres_relachement_de_win() {
     let mut f = FiltreWinMajS::nouveau();
     // S enfoncée avec Win + Maj : le raccourci part, S est avalée.

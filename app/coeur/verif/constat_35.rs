@@ -216,6 +216,7 @@ fn pixels_peints(p: &Pixels) -> usize {
 /// a le bit « enfoncé depuis le dernier appel » armé. Attendu : aucun anneau à la reprise
 /// (le clic a eu lieu pendant la pause, il n'est pas filmé).
 #[test]
+#[ignore = "constat de relecture : échoue tant que le défaut existe (workflow verif-constats)"]
 fn constat_35_clic_pendant_la_pause_aucun_anneau_a_la_reprise() {
     let mut b = banc35();
     b.en_marche();
@@ -249,14 +250,12 @@ fn constat_35_clic_pendant_la_pause_aucun_anneau_a_la_reprise() {
 /// zone filmée. Attendu : un clic sur la pilule (bouton de BreezyShot, invisible dans le
 /// film) ne dessine pas d'anneau sur le fond.
 #[test]
+#[ignore = "constat de relecture : échoue tant que le défaut existe (workflow verif-constats)"]
 fn constat_35_clic_sur_la_pilule_plein_ecran_aucun_anneau() {
     let e = ecran35();
     let pilule = film::taille_pilule((143.0, 36.0), &e);
     let (px, py) = film::placer(e.rect, &e, pilule);
-    let centre = (
-        px + (pilule.0 / 2.0) as i32,
-        py + (pilule.1 / 2.0) as i32,
-    );
+    let centre = (px + (pilule.0 / 2.0) as i32, py + (pilule.1 / 2.0) as i32);
     assert!(
         centre.0 >= 0 && centre.0 < 640 && centre.1 >= 0 && centre.1 < 360,
         "HARNAIS : la pilule n'est pas dans la zone plein écran ({centre:?}), essai non concluant"

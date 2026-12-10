@@ -38,6 +38,7 @@ impl Ecrivain for EcrivainSansPlace {
 }
 
 #[test]
+#[ignore = "constat de relecture : échoue tant que le défaut existe (workflow verif-constats)"]
 fn constat_06_fichier_non_ferme_efface() {
     for sorte in [Sorte::Video, Sorte::Gif] {
         let dossier = tempfile::tempdir().unwrap();

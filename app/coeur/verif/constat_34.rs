@@ -30,8 +30,10 @@ impl Prise for Source34 {
         dest.largeur = self.zone.largeur as u32;
         dest.hauteur = self.zone.hauteur as u32;
         dest.rgba.clear();
-        dest.rgba
-            .resize(dest.largeur as usize * dest.hauteur as usize * 4, self.teinte);
+        dest.rgba.resize(
+            dest.largeur as usize * dest.hauteur as usize * 4,
+            self.teinte,
+        );
         Ok((vivant::Image::Nouvelle, Duration::from_millis(2)))
     }
 
@@ -183,6 +185,7 @@ impl Banc34 {
 }
 
 #[test]
+#[ignore = "constat de relecture : échoue tant que le défaut existe (workflow verif-constats)"]
 fn constat_34_soixante_images_par_seconde_avec_un_pousser_de_17_ms() {
     let mut b = banc34(film::CADENCE_VIDEO_FLUIDE);
     b.en_marche();

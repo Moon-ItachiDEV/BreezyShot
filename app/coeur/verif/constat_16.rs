@@ -40,6 +40,7 @@ fn obstacle_devant() -> Constat {
 }
 
 #[test]
+#[ignore = "constat de relecture : échoue tant que le défaut existe (workflow verif-constats)"]
 fn constat_16_automation_retenue_si_une_fenetre_couvre_la_zone() {
     let c = obstacle_devant();
     // Témoin : le moyen « message » retient bien ce pas.

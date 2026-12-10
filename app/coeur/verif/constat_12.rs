@@ -15,6 +15,7 @@
 
 #[cfg(windows)]
 #[test]
+#[ignore = "constat de relecture : échoue tant que le défaut existe (workflow verif-constats)"]
 fn constat_12_exe_verrouille_un_instant_quand_meme_deplace() {
     use std::os::windows::fs::OpenOptionsExt;
     use std::time::Duration;

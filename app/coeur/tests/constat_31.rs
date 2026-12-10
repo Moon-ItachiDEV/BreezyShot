@@ -24,6 +24,7 @@ fn saisie(ctrl: bool, maj: bool, alt: bool, cle: &str, code: &str) -> Saisie {
 
 /// Témoin : la même touche sur un clavier où `key` vaut la lettre passe.
 #[test]
+#[ignore = "constat de relecture : échoue tant que le défaut existe (workflow verif-constats)"]
 fn constat_31_temoin_ctrl_alt_e_latin_accepte() {
     let r = notation_saisie(&saisie(true, false, true, "e", "KeyE"));
     assert_eq!(
@@ -36,6 +37,7 @@ fn constat_31_temoin_ctrl_alt_e_latin_accepte() {
 /// AZERTY : `Ctrl + Alt + E` (AltGr + E) donne `key = "€"`, `code = "KeyE"`. Attendu : la
 /// position physique sert de repli, et le raccourci `Ctrl+Alt+E` est accepté.
 #[test]
+#[ignore = "constat de relecture : échoue tant que le défaut existe (workflow verif-constats)"]
 fn constat_31_altgr_e_azerty_accepte() {
     let r = notation_saisie(&saisie(true, false, true, "€", "KeyE"));
     assert_eq!(
@@ -49,6 +51,7 @@ fn constat_31_altgr_e_azerty_accepte() {
 /// Clavier russe : `Ctrl + Maj + Q` donne `key = "Й"`, `code = "KeyQ"`. Attendu : accepté
 /// (repli sur la position physique, comme le fait le système pour les lettres).
 #[test]
+#[ignore = "constat de relecture : échoue tant que le défaut existe (workflow verif-constats)"]
 fn constat_31_lettre_non_latine_acceptee() {
     let r = notation_saisie(&saisie(true, true, false, "Й", "KeyQ"));
     assert_eq!(

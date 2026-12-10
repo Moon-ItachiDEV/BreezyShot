@@ -50,6 +50,7 @@ fn refuser_le_listage(dossier: &Path) -> Refus {
 }
 
 #[test]
+#[ignore = "constat de relecture : échoue tant que le défaut existe (workflow verif-constats)"]
 fn constat_17_dossier_illisible_pas_a_nous() {
     let base = tempfile::tempdir().expect("HARNAIS : dossier temporaire");
     let dossier = base.path().join("BreezyShot-installateur");

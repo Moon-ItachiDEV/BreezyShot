@@ -20,6 +20,7 @@ use breezyshot::systeme::gel::Pixels;
 const RELATIF: &str = "Captures-relatif-breezyshot-verif/BreezyShot";
 
 #[test]
+#[ignore = "constat de relecture : échoue tant que le défaut existe (workflow verif-constats)"]
 fn constat_41_dossier_relatif_dans_reglages_json_refuse_a_la_lecture() {
     let d = tempfile::tempdir().expect("HARNAIS : dossier temporaire");
     // Premier lancement : le fichier par défaut est créé.

@@ -8,6 +8,7 @@ use breezyshot::application::epingle::{redimensionner, taille_initiale};
 /// Une épingle de 20 × 20 pixels sur un écran 1920 × 1080 à 100 % s'ouvre à 20 × 20
 /// (échelle 1). Attendu : un cran de zoom arrière (facteur 0,9) ne l'agrandit pas.
 #[test]
+#[ignore = "constat de relecture : échoue tant que le défaut existe (workflow verif-constats)"]
 fn constat_36_epingle_20x20_le_zoom_arriere_ne_l_agrandit_pas() {
     let (l, h, echelle) = taille_initiale(20, 20, 1920, 1080, 1.0);
     assert_eq!(
@@ -34,6 +35,7 @@ fn constat_36_epingle_20x20_le_zoom_arriere_ne_l_agrandit_pas() {
 /// (facteur 1,1) l'agrandit par rapport à ce qui est montré (400 × 300 logiques).
 /// Hypothèse non vérifiable ici : la taille logique gardée au passage d'écran.
 #[test]
+#[ignore = "constat de relecture : échoue tant que le défaut existe (workflow verif-constats)"]
 fn constat_36_epingle_passee_a_200_pourcent_le_zoom_avant_l_agrandit() {
     let (l, h, echelle) = taille_initiale(400, 300, 1920, 1080, 1.0);
     assert_eq!(

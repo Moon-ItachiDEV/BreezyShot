@@ -71,6 +71,7 @@ fn ecrire_son(
 }
 
 #[test]
+#[ignore = "constat de relecture : échoue tant que le défaut existe (workflow verif-constats)"]
 fn constat_02_le_son_de_la_pause_n_entre_pas_dans_la_video() {
     // Pause entre deux pas de la grille (image 30 à 1000 ms, image 31 à 1033 ms), 2 s de
     // pause, puis encore un peu de film.
@@ -109,8 +110,14 @@ fn constat_02_le_son_de_la_pause_n_entre_pas_dans_la_video() {
         n += 10;
     }
     // Le harnais a bien écrit du son avant et après la pause.
-    assert!(piste.contains(&AVANT), "harnais : son d'avant la pause absent");
-    assert!(piste.contains(&APRES), "harnais : son d'après la reprise absent");
+    assert!(
+        piste.contains(&AVANT),
+        "harnais : son d'avant la pause absent"
+    );
+    assert!(
+        piste.contains(&APRES),
+        "harnais : son d'après la reprise absent"
+    );
     assert!(
         piste_ordinateur.contains(&APRES),
         "harnais : son de l'ordinateur d'après la reprise absent"

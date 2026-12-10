@@ -54,10 +54,8 @@ fn appels(relatif: &str, nom: &str) -> Vec<String> {
     let chemin = Path::new(env!("CARGO_MANIFEST_DIR"))
         .join("src")
         .join(relatif);
-    let texte =
-        fs::read_to_string(&chemin).unwrap_or_else(|e| panic!("{}: {e}", chemin.display()));
-    let fichier =
-        syn::parse_file(&texte).unwrap_or_else(|e| panic!("{}: {e}", chemin.display()));
+    let texte = fs::read_to_string(&chemin).unwrap_or_else(|e| panic!("{}: {e}", chemin.display()));
+    let fichier = syn::parse_file(&texte).unwrap_or_else(|e| panic!("{}: {e}", chemin.display()));
     let fonction = fichier
         .items
         .iter()
@@ -72,10 +70,13 @@ fn appels(relatif: &str, nom: &str) -> Vec<String> {
 }
 
 fn gardes(noms: &[String]) -> Vec<&String> {
-    noms.iter().filter(|n| GARDES.contains(&n.as_str())).collect()
+    noms.iter()
+        .filter(|n| GARDES.contains(&n.as_str()))
+        .collect()
 }
 
 #[test]
+#[ignore = "constat de relecture : échoue tant que le défaut existe (workflow verif-constats)"]
 fn constat_04_export_texte_de_l_editeur_verifie_la_licence() {
     let export = appels("application/geste_editeur.rs", "exporter_editeur");
     let lire = appels("application/geste_texte.rs", "lire_export");
@@ -100,6 +101,7 @@ fn constat_04_export_texte_de_l_editeur_verifie_la_licence() {
 }
 
 #[test]
+#[ignore = "constat de relecture : échoue tant que le défaut existe (workflow verif-constats)"]
 fn constat_04_copie_du_texte_de_l_editeur_verifie_la_licence() {
     let commande = appels("application/fenetre_editeur.rs", "editeur_copier_texte");
     let copie = appels("application/geste_texte.rs", "copier_extrait");

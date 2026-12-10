@@ -41,6 +41,7 @@ fn carte_partie() -> CaptureMontree {
 }
 
 #[test]
+#[ignore = "constat de relecture : échoue tant que le défaut existe (workflow verif-constats)"]
 fn constat_25_supprimer_refuse_sur_une_carte_partie() {
     let c = carte_partie();
     // Ce que ferait le cœur si `decider` acceptait : `EnAttente`, puis à `Terminee`,

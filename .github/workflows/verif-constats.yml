@@ -71,7 +71,7 @@ jobs:
               Write-Output "::${niveau} title=${titre}-$([int]($i / 2900))::$m"
             }
           }
-          cargo test --locked --no-fail-fast constat_ -- --test-threads=1 2>&1 | Tee-Object -FilePath res.txt
+          cargo test --locked --no-fail-fast constat_ -- --ignored --test-threads=1 2>&1 | Tee-Object -FilePath res.txt
           $l = Get-Content res.txt
           $resume = @()
           foreach ($x in $l) { if ($x -match '^test (\S*constat_\S+) \.\.\. (\S+)') { $resume += "$($Matches[2]) $($Matches[1])" } }
