@@ -134,12 +134,12 @@ la même machine et avec la même épreuve :
 | Taille de l'exe | 14,6 Mo | 3,4 Mo |
 | Processus | 10 | 1 |
 | Mémoire au repos | 175 Mo | 4 Mo |
-| Processeur au repos | 0,3 à 1,6 % | 0 % |
-| Du lancement à la première capture | 0,9 s | 0,5 s |
-| Du raccourci à l'écran figé | 26 à 31 ms | 12 ms |
+| Processeur au repos | environ 1 % | 0 % |
+| Du lancement à la première capture | 0,9 à 1,4 s | 0,5 s |
+| Du raccourci à l'écran figé | 23 à 34 ms | 12 à 19 ms |
 
-Cette épreuve se rejoue à chaque envoi dans [la CI](.github/workflows/app.yml), sur une machine
-virtuelle sans carte graphique : seul l'écart compte. Pour la refaire chez vous :
+Médianes de huit épreuves. Elles se rejouent à chaque envoi dans [la CI](.github/workflows/app.yml),
+sur une machine virtuelle sans carte graphique : seul l'écart compte. Pour la refaire chez vous :
 
 ```powershell
 cargo build --release --example essai_windows
