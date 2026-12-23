@@ -1258,6 +1258,12 @@ mod essai {
                 "historique":{"gardes":200}}"#,
             );
             let _ = std::fs::write(&licence, include_str!("../essais/licence-essai.txt"));
+            // La 0.8.5 inscrit son démarrage quand on l'allume dans les réglages.
+            registre::ecrit_texte(
+                r"Software\Microsoft\Windows\CurrentVersion\Run",
+                "BreezyShot",
+                &format!("\"{}\" --discret", pose.display()),
+            );
             let taille = |p: &Path| std::fs::metadata(p).map(|m| m.len()).unwrap_or(0);
             let lit = |cle: &str, nom: &str| {
                 registre::lit_texte(
