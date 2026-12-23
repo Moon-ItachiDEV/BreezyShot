@@ -7,7 +7,7 @@ use serde_json::Value;
 
 pub const VERSION: u64 = 1;
 pub const COTE_MAX: u32 = 16_384;
-pub const PIXELS_MAX: u64 = 25_000_000;
+pub const PIXELS_MAX: u64 = 67_000_000;
 pub const FICHIER_MAX: u64 = 256 << 20;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -214,6 +214,11 @@ mod tests {
             Some(Refus::Abime)
         );
         assert!(lire(&f(json!({"format":"breezy","version":1}))).is_ok());
-        assert!(ecrire(&Pixels::new(5001, 5000), &json!({})).is_err());
+        assert!(ecrire(&Pixels::new(1, COTE_MAX + 1), &json!({})).is_err());
+        assert!(
+            taille_bonne(3840, 16_383),
+            "la plus longue page d'un écran 4K"
+        );
+        assert!(!taille_bonne(8192, 8192));
     }
 }

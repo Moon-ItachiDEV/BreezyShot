@@ -8,7 +8,9 @@ use crate::ui::{Frappe, Mods, Touche};
 use std::cell::Cell;
 use std::sync::atomic::{AtomicBool, AtomicU8, Ordering};
 use windows::Win32::Foundation::{HWND, LPARAM, LRESULT, WPARAM};
-use windows::Win32::System::Threading::GetCurrentThreadId;
+use windows::Win32::System::Threading::{
+    GetCurrentThread, GetCurrentThreadId, SetThreadPriority, THREAD_PRIORITY_TIME_CRITICAL,
+};
 use windows::Win32::UI::Input::KeyboardAndMouse::*;
 use windows::Win32::UI::WindowsAndMessaging::*;
 
@@ -212,6 +214,8 @@ fn ajuste() -> bool {
 fn ecoute() -> Option<u32> {
     let (pret, fil) = std::sync::mpsc::channel();
     std::thread::spawn(move || unsafe {
+        // En retard, Windows retire le crochet sans prévenir.
+        let _ = SetThreadPriority(GetCurrentThread(), THREAD_PRIORITY_TIME_CRITICAL);
         let h = SetWindowsHookExW(WH_KEYBOARD_LL, Some(crochet), None, 0);
         let mut m = MSG::default();
         // La file de messages existe avant que l'on nous parle.

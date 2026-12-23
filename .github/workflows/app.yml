@@ -12,7 +12,8 @@ permissions:
 
 concurrency:
   group: app-${{ github.ref }}
-  cancel-in-progress: true
+  # Sur main, une publication commencée se finit.
+  cancel-in-progress: ${{ github.ref != 'refs/heads/main' }}
 
 env:
   CARGO_TERM_COLOR: never
@@ -117,10 +118,10 @@ jobs:
           "=====FIN"
 
   mesures:
-    name: Mesures face à la 0.8.5
+    name: Face à la 0.8.5
     needs: compile
     runs-on: windows-latest
-    timeout-minutes: 15
+    timeout-minutes: 20
     defaults:
       run:
         shell: pwsh
@@ -129,13 +130,29 @@ jobs:
         with:
           name: essais
           path: app
-      - name: La même épreuve pour les deux
+      # Seule la dernière version Tauri sert de repère : la publication ne la supprime pas.
+      - name: La 0.8.5
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          # Seule la dernière version Tauri sert de repère : la publication ne la supprime pas.
           gh release download v0.8.5-essai --repo $env:GITHUB_REPOSITORY --pattern '*.exe' --dir ancienne
           Get-ChildItem ancienne/*.exe | Rename-Item -NewName breezyshot.exe
+      - name: Mise à jour par-dessus
+        env:
+          BREEZYSHOT_ANCIENNE: ${{ github.workspace }}\ancienne\breezyshot.exe
+        run: |
+          New-Item -ItemType Directory -Force resultats | Out-Null
+          & app/examples/essai_windows.exe app/breezyshot.exe resultats migration
+      - name: Images des essais
+        if: always()
+        run: |
+          foreach ($f in Get-ChildItem resultats -Filter *.jpg | Sort-Object Name) {
+            "=====IMAGE $($f.Name)"
+            [Convert]::ToBase64String([IO.File]::ReadAllBytes($f.FullName), 'InsertLineBreaks')
+          }
+          "=====FIN"
+      - name: La même épreuve pour les deux
+        run: |
           foreach ($tour in 1..2) {
             & app/examples/essai_windows.exe --mesure '0.8.5' ancienne/breezyshot.exe
             & app/examples/essai_windows.exe --mesure 'neuve' app/breezyshot.exe
@@ -175,7 +192,11 @@ jobs:
           done
           gh release create "$etiquette" "$fichier" --prerelease --target "$GITHUB_SHA" \
             --title "BreezyShot ${version} (essai)" --notes-file docs/ESSAI.md
-          test "$(gh api "repos/$GITHUB_REPOSITORY/git/refs/tags/$etiquette" --jq .object.sha)" = "$GITHUB_SHA"
+          for i in $(seq 1 10); do
+            pose=$(gh api "repos/$GITHUB_REPOSITORY/git/refs/tags/$etiquette" --jq .object.sha 2>/dev/null) && break
+            sleep 2
+          done
+          test "$pose" = "$GITHUB_SHA"
           # Une seule pré-version native à la fois ; la 0.8.5, dernière version Tauri, reste.
           gh api "repos/$GITHUB_REPOSITORY/releases" --paginate \
             --jq '.[] | select(.prerelease and (.tag_name | test("^v.+-essai$"))) | .tag_name' |

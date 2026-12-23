@@ -16,7 +16,7 @@ use crate::geo::{Pt, Rect};
 use crate::ui::{Curseur, Entrees, Touche};
 use std::cell::{Cell, RefCell};
 use std::collections::{BTreeMap, HashMap};
-use std::sync::atomic::AtomicBool;
+use std::sync::atomic::{AtomicBool, AtomicUsize};
 use std::sync::Arc;
 use std::time::Instant;
 use windows::core::BOOL;
@@ -206,6 +206,27 @@ struct Hote {
     cadence: Arc<Cadence>,
     film: Option<Film>,
     defile: Option<Defile>,
+    /// Impr. écran demandée à Windows, réponse attendue.
+    impr_ecran: Option<bool>,
+}
+
+/// Ce qui se copie ou s'écrit en ce moment.
+static TRAVAUX: AtomicUsize = AtomicUsize::new(0);
+
+/// Hors de l'interface ; la réponse revient toujours, même si le travail s'arrête net.
+fn travaille(f: impl FnOnce() -> Interne + Send + 'static) {
+    TRAVAUX.fetch_add(1, Ordering::AcqRel);
+    std::thread::spawn(move || {
+        let r = std::panic::catch_unwind(std::panic::AssertUnwindSafe(f));
+        interne(r.unwrap_or(Interne::Ev(Ev::Interrompu)));
+        TRAVAUX.fetch_sub(1, Ordering::AcqRel);
+    });
+}
+fn plus_tard(ms: u64, i: Interne) {
+    std::thread::spawn(move || {
+        std::thread::sleep(std::time::Duration::from_millis(ms));
+        interne(i);
+    });
 }
 
 /// Un fil attend chaque image affichée par Windows, seulement quand quelque chose bouge.
@@ -311,6 +332,10 @@ pub fn vit(role: Role, demande: Demande) -> Res<()> {
         let _ = crate::modele::temps::ICI.set(systeme::heure_d_ici);
         let d = dossiers();
         crate::journal::ouvre(&d.journal());
+        std::panic::set_hook(Box::new(|p| {
+            let l = p.location().map(|l| format!("{}:{}", l.file(), l.line()));
+            crate::journal::note(&format!("panique {}", l.unwrap_or_default()));
+        }));
         let gpu = Gpu::new()?;
         let peintre = Peintre::new(&gpu)?;
         let app = App::new(d, systeme(), gel::ecrans());
@@ -338,6 +363,7 @@ pub fn vit(role: Role, demande: Demande) -> Res<()> {
             cadence,
             film: None,
             defile: None,
+            impr_ecran: None,
         };
         h.app.temps = h.temps();
         if role == Role::App {
@@ -352,7 +378,7 @@ pub fn vit(role: Role, demande: Demande) -> Res<()> {
         }
         HOTE.with(|x| *x.borrow_mut() = Some(h));
         if role == Role::App {
-            icone::pose(centre);
+            interne(Interne::Icone(0));
             // Un film s'arrête quand la session se verrouille.
             let _ = WTSRegisterSessionNotification(centre, NOTIFY_FOR_THIS_SESSION);
             interne(Interne::Demande(demande));
@@ -365,7 +391,13 @@ pub fn vit(role: Role, demande: Demande) -> Res<()> {
             tourne();
         }
         icone::retire(centre);
-        HOTE.with(|x| x.borrow_mut().take());
+        let fini = HOTE.with(|x| x.borrow_mut().take());
+        drop(fini);
+        // Un fichier qui s'écrit encore va jusqu'au bout.
+        let t = Instant::now();
+        while TRAVAUX.load(Ordering::Acquire) > 0 && t.elapsed().as_secs() < 3 {
+            std::thread::sleep(std::time::Duration::from_millis(10));
+        }
     }
     Ok(())
 }
@@ -456,6 +488,9 @@ unsafe extern "system" fn procedure(h: HWND, m: u32, w: WPARAM, l: LPARAM) -> LR
                 let x = x.as_mut()?;
                 if m == WM_ENDSESSION {
                     x.app.solde();
+                } else {
+                    // Un décompte en cours ne doit pas survivre à son film.
+                    x.app.recoit(Ev::Verrouillee);
                 }
                 x.film.take()
             });
@@ -463,7 +498,8 @@ unsafe extern "system" fn procedure(h: HWND, m: u32, w: WPARAM, l: LPARAM) -> LR
         }
         WM_DESTROY => unsafe { PostQuitMessage(0) },
         m if m != 0 && m == BARRE_DES_TACHES.get() => {
-            icone::pose(h);
+            interne(Interne::Icone(0));
+            tourne();
         }
         _ => return unsafe { DefWindowProcW(h, m, w, l) },
     }
@@ -526,16 +562,23 @@ impl Hote {
             Interne::Copie(pour, prete, essais) => match copie::pose(self.centre, &prete) {
                 Ok(true) => self.app.recoit(Ev::Copie(pour, Ok(()))),
                 Ok(false) if essais < 25 => {
-                    std::thread::spawn(move || {
-                        std::thread::sleep(std::time::Duration::from_millis(40));
-                        interne(Interne::Copie(pour, prete, essais + 1));
-                    });
+                    plus_tard(40, Interne::Copie(pour, prete, essais + 1));
                 }
                 Ok(false) => self
                     .app
                     .recoit(Ev::Copie(pour, Err("Le presse-papiers est occupé.".into()))),
                 Err(e) => self.app.recoit(Ev::Copie(pour, Err(e))),
             },
+            Interne::Icone(essais) => {
+                // À l'ouverture de la session, la barre des tâches n'est pas toujours prête.
+                if !icone::pose(self.centre) && essais < 20 {
+                    plus_tard(3000, Interne::Icone(essais + 1));
+                }
+            }
+            Interne::ImprEcran(essais) if self.impr_ecran == Some(true) => {
+                self.reprend_impr_ecran(essais);
+            }
+            Interne::ImprEcran(_) => {}
             Interne::Demande(_) if self.role != Role::App => {
                 self.effet(Effet::Devant(Fen::Installateur));
             }
@@ -546,7 +589,8 @@ impl Hote {
                     Demande::Ouvre => self.app.recoit(Ev::Relance),
                     Demande::Capture(a) => self.app.recoit(Ev::Action(a)),
                     Demande::Fichier(p) => self.app.recoit(Ev::Ouvre(p)),
-                    Demande::Quitte => self.app.recoit(Ev::Action(Action::Quitter)),
+                    // L'installateur attend : pas de question.
+                    Demande::Quitte => self.app.quitte(),
                     Demande::Discret | Demande::Desinstalle => {}
                 }
             }
@@ -742,7 +786,6 @@ impl Hote {
 
     fn rend(&mut self, f: Fen) {
         let e = self.entrees(f);
-        let t = e.temps;
         let dedans = e.souris.is_some();
         let p = self.app.peindre(f, e, &self.ecriture);
         if let Some(t) = p.copie {
@@ -756,7 +799,9 @@ impl Hote {
             let dc = peintre.dc.clone();
             w.surface.dessine(&dc, || peintre.peindre(&p.toile.cmds))
         };
-        w.rendu = t;
+        // L'heure de la fin : un dessin plus long qu'une image ne doit pas en rappeler un autre
+        // avant que Windows ait eu la parole.
+        w.rendu = self.debut.elapsed().as_secs_f64();
         w.anime = p.anime;
         w.reveil = p.reveil;
         w.solides(&p.solides);
@@ -841,16 +886,28 @@ impl Hote {
     fn effet(&mut self, e: Effet) {
         match e {
             Effet::Ouvre(f, pose) => {
-                if let Some(w) = self.fenetres.get_mut(&f) {
-                    w.place(pose);
-                    self.app.sales.insert(f);
-                    return;
-                }
-                if matches!(pose.genre, Genre::Voile | Genre::Popup) {
+                let prend = matches!(pose.genre, Genre::Voile | Genre::Popup);
+                if prend {
                     let d = unsafe { GetForegroundWindow() };
                     if !self.fenetres.values().any(|w| w.est(d)) {
                         self.avant = Some(d);
                     }
+                }
+                // Encore là (barre ouverte sur un autre écran, voile qui s'envole) : elle resert.
+                if let Some(w) = self.fenetres.get_mut(&f) {
+                    let _ = w.surface.taille(pose.r.l as u32, pose.r.h as u32);
+                    ETATS.with(|e| {
+                        if let Some(e) = e.borrow_mut().get_mut(&f) {
+                            e.k = pose.k;
+                        }
+                    });
+                    w.place(pose);
+                    w.rendu = 0.0;
+                    if prend {
+                        w.devant();
+                    }
+                    self.app.sales.insert(f);
+                    return;
                 }
                 let e = Etat {
                     k: pose.k,
@@ -971,21 +1028,11 @@ impl Hote {
             }
             Effet::Globales { echap, entree } => clavier::globales(self.centre, echap, entree),
             Effet::Son => son::goutte(),
-            Effet::Copie(pour, c) => {
-                std::thread::spawn(move || match copie::prepare(&c) {
-                    Ok(p) => interne(Interne::Copie(pour, p, 0)),
-                    Err(e) => interne(Interne::Ev(Ev::Copie(pour, Err(e)))),
-                });
-            }
-            Effet::Fil(t) => {
-                std::thread::spawn(move || {
-                    let r = std::panic::catch_unwind(std::panic::AssertUnwindSafe(t));
-                    match r {
-                        Ok(ev) => interne(Interne::Ev(ev)),
-                        Err(_) => crate::journal::note("un travail s'est arrete"),
-                    }
-                });
-            }
+            Effet::Copie(pour, c) => travaille(move || match copie::prepare(&c) {
+                Ok(p) => Interne::Copie(pour, p, 0),
+                Err(e) => Interne::Ev(Ev::Copie(pour, Err(e))),
+            }),
+            Effet::Fil(t) => travaille(move || Interne::Ev(t())),
             Effet::Glisse(pour, c, image) => {
                 let h = self
                     .fenetres
@@ -1084,7 +1131,20 @@ impl Hote {
     }
 
     fn impr_ecran(&mut self, voulu: Option<bool>) {
+        self.impr_ecran = voulu;
         let a_nous = systeme::impr_ecran(self.centre, voulu);
+        if voulu == Some(true) && !a_nous {
+            return plus_tard(120, Interne::ImprEcran(1));
+        }
+        self.app.recoit(Ev::ImprEcran { a_nous, voulu });
+    }
+    /// Windows met un instant à lâcher la touche.
+    fn reprend_impr_ecran(&mut self, essais: u32) {
+        let a_nous = systeme::impr_ecran(self.centre, None);
+        if !a_nous && essais < 10 {
+            return plus_tard(120, Interne::ImprEcran(essais + 1));
+        }
+        let voulu = self.impr_ecran.take();
         self.app.recoit(Ev::ImprEcran { a_nous, voulu });
     }
     fn demarrage(&mut self, voulu: Option<bool>) {
@@ -1129,18 +1189,20 @@ impl Hote {
 
 /// Ouvre un fichier ou un lien dans son application, sans retenir l'interface.
 fn ouvre(t: &str) {
-    use windows::Win32::UI::Shell::ShellExecuteW;
+    use windows::Win32::UI::Shell::{ShellExecuteExW, SEE_MASK_NOASYNC, SHELLEXECUTEINFOW};
     let t = large(t);
     std::thread::spawn(move || unsafe {
         let _ = OleInitialize(None);
-        ShellExecuteW(
-            None,
-            w!("open"),
-            PCWSTR(t.as_ptr()),
-            None,
-            None,
-            SW_SHOWNORMAL,
-        );
+        let mut i = SHELLEXECUTEINFOW {
+            cbSize: size_of::<SHELLEXECUTEINFOW>() as u32,
+            // Ce fil s'arrête juste après : Windows doit avoir fini avant.
+            fMask: SEE_MASK_NOASYNC,
+            lpVerb: w!("open"),
+            lpFile: PCWSTR(t.as_ptr()),
+            nShow: SW_SHOWNORMAL.0,
+            ..Default::default()
+        };
+        let _ = ShellExecuteExW(&mut i);
     });
 }
 

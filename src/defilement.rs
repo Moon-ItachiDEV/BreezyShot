@@ -5,7 +5,7 @@ use crate::geo::rect_px;
 use crate::pixels::Pixels;
 
 /// Au-delà, l'image ne s'ouvrirait plus partout.
-pub const HAUTEUR_MAX: usize = 16_384;
+pub const HAUTEUR_MAX: usize = 16_383;
 const CASES: usize = 32;
 /// Un écart plus grand ne compte pas davantage : une colonne fixe ou une image animée
 /// n'empêche pas de reconnaître le reste.

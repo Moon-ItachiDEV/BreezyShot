@@ -49,7 +49,7 @@ pub fn sous(
     nom: &str,
     format: Option<FormatImage>,
 ) -> Option<PathBuf> {
-    let f = || -> Res<PathBuf> {
+    let f = || -> Res<(PathBuf, &str)> {
         unsafe {
             let d: IFileSaveDialog = CoCreateInstance(&FileSaveDialog, None, CLSCTX_INPROC_SERVER)?;
             d.SetOptions(
@@ -74,15 +74,39 @@ pub fn sous(
                 Some(FormatImage::Webp) => 3,
             })?;
             let ext = format.map_or("breezy", |f| f.extension());
-            let (ext, n) = (large(ext), large(nom));
+            let (ext, n) = (large(ext), large(&format!("{nom}.{ext}")));
             d.SetDefaultExtension(PCWSTR(ext.as_ptr()))?;
             d.SetFileName(PCWSTR(n.as_ptr()))?;
             if let Some(i) = element(depart) {
                 d.SetFolder(&i)?;
             }
             d.Show(parent)?;
-            chemin(&d.GetResult()?)
+            let ext = match (format, d.GetFileTypeIndex()?) {
+                (None, _) => "breezy",
+                (_, 2) => "jpg",
+                (_, 3) => "webp",
+                _ => "png",
+            };
+            Ok((chemin(&d.GetResult()?)?, ext))
         }
     };
-    f().ok().filter(|p| p.is_absolute())
+    let (c, ext) = f().ok().filter(|r| r.0.is_absolute())?;
+    let connues: &[&str] = match format {
+        None => &["breezy"],
+        Some(_) => &["png", "jpg", "jpeg", "webp"],
+    };
+    let e = c.extension().map(|e| e.to_string_lossy().to_lowercase());
+    if e.is_some_and(|e| connues.contains(&e.as_str())) {
+        return Some(c);
+    }
+    // « …07.05.09 » : la fin de l'heure n'est pas une extension. Windows n'a pas pu demander
+    // s'il fallait remplacer un fichier de ce nom : un nom libre.
+    (1..1000).find_map(|n| {
+        let mut t = c.clone().into_os_string();
+        if n > 1 {
+            t.push(format!(" ({n})"));
+        }
+        t.push(format!(".{ext}"));
+        Some(PathBuf::from(t)).filter(|c| !c.exists())
+    })
 }

@@ -95,6 +95,11 @@ impl Historique {
             e.etat = Some((etat, temps));
         }
     }
+    #[cfg(test)]
+    pub fn etat(&self, nom: &str) -> Option<Etat> {
+        let e = self.elements.iter().find(|e| e.r.nom == nom)?;
+        e.etat.map(|e| e.0)
+    }
     pub fn image(&self, nom: &str) -> Option<Image> {
         self.elements
             .iter()
@@ -352,7 +357,10 @@ impl Historique {
             return;
         };
         for (fait, g) in [
-            (ui.touche(Touche::Entree), Geste::Annoter),
+            (
+                !ui.m.focus_visible && ui.touche(Touche::Entree),
+                Geste::Annoter,
+            ),
             (ui.raccourci('C', false), Geste::Copier),
             (ui.raccourci('S', false), Geste::Enregistrer),
             (

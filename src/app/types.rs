@@ -312,7 +312,8 @@ pub enum Pour {
         ferme: bool,
     },
     EditeurTexte,
-    Garde,
+    /// Une capture de l'historique, par son numéro d'attente.
+    Garde(u32),
     Epingle(u32),
 }
 
@@ -395,7 +396,12 @@ pub enum Ev {
     Historique(Vec<crate::modele::fichiers::Recent>),
     Apercu(String, Option<Image>),
     Efface(bool),
-    Breezy(Result<Box<(Image, serde_json::Value)>, &'static str>),
+    /// Un travail s'est arrêté en route : ce qu'il devait rendre ne viendra pas.
+    Interrompu,
+    Breezy(
+        PathBuf,
+        Result<Box<(Image, serde_json::Value)>, &'static str>,
+    ),
     Film(EvFilm),
     Defile(EvDefile),
     Installation(EvInstallation),

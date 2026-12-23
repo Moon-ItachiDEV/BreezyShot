@@ -290,7 +290,7 @@ impl Ui<'_> {
         }
         let groupe = self.zone_groupe(i, r);
         if let Some(d) = groupe {
-            let k = (actuel as i32 + d).rem_euclid(choix.len().max(1) as i32) as usize;
+            let k = (actuel as i32 + d).clamp(0, choix.len().max(1) as i32 - 1) as usize;
             rendu = Some(k);
         }
         for (k, (c, nom)) in cases.iter().zip(choix).enumerate() {
@@ -539,7 +539,7 @@ impl Ui<'_> {
             let apres =
                 |v: &str, o: usize| v[o..].chars().next().map(|x| o + x.len_utf8()).unwrap_or(o);
             let mot_avant = |v: &str, o: usize| {
-                let t = v[..o].trim_end();
+                let t = v[..o].trim_end_matches(|c: char| !c.is_alphanumeric());
                 t.rfind(|c: char| !c.is_alphanumeric())
                     .map(|i| apres(v, i))
                     .unwrap_or(0)

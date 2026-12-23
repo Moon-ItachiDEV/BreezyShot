@@ -568,7 +568,8 @@ impl<'a> Ui<'a> {
     }
 
     pub fn reveille_dans(&mut self, s: f32) {
-        let t = self.e.temps + s.max(0.0) as f64;
+        debug_assert!(s > 0.0, "un réveil déjà passé redessine sans fin");
+        let t = self.e.temps + s.max(0.01) as f64;
         self.reveil = Some(self.reveil.map_or(t, |r| r.min(t)));
     }
 

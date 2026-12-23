@@ -13,7 +13,9 @@ use std::time::{Duration, Instant};
 use windows::core::Interface;
 use windows::Win32::Foundation::*;
 use windows::Win32::System::Com::*;
-use windows::Win32::System::Threading::GetCurrentThreadId;
+use windows::Win32::System::Threading::{
+    GetCurrentThread, GetCurrentThreadId, SetThreadPriority, THREAD_PRIORITY_TIME_CRITICAL,
+};
 use windows::Win32::UI::Accessibility::*;
 use windows::Win32::UI::Input::KeyboardAndMouse::*;
 use windows::Win32::UI::WindowsAndMessaging::*;
@@ -93,6 +95,8 @@ impl Molette {
         MAIN.store(false, Ordering::Release);
         let (pret, id) = channel();
         let attend = std::thread::spawn(move || unsafe {
+            // En retard, Windows retire le crochet sans prévenir.
+            let _ = SetThreadPriority(GetCurrentThread(), THREAD_PRIORITY_TIME_CRITICAL);
             let h = SetWindowsHookExW(WH_MOUSE_LL, Some(crochet), None, 0);
             let mut m = MSG::default();
             // La file de messages existe avant que l'on nous parle.

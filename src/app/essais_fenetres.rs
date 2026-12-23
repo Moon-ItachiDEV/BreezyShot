@@ -82,16 +82,146 @@ fn un_fichier_breezy_garde_les_notes() {
     let c = h.app.dossiers.temp.join("choisi.breezy");
     std::fs::create_dir_all(c.parent().unwrap()).unwrap();
     h.sous = Some(c.clone());
-    h.app.sortie_editeur(Sortie::Breezy);
+    h.app.editeur().unwrap().sort(Sortie::Breezy);
     h.attend(0.1);
     assert!(c.exists());
     // Enregistré, il se ferme sans rien demander.
     h.ev(Ev::FermeDemande(Fen::Editeur));
     h.attend(0.5);
     assert!(!h.ouvertes.contains(&Fen::Editeur));
-    h.ev(Ev::Ouvre(c));
+    h.ev(Ev::Ouvre(c.clone()));
     h.attend(0.3);
     assert_eq!(editeur(&h).h.doc.json(), notes);
+    // Rouvert, il se range à sa place, sous son nom.
+    h.app.editeur().unwrap().sort(Sortie::Breezy);
+    h.attend(0.1);
+    let ici = (c.parent().unwrap().to_path_buf(), "choisi".to_string());
+    assert_eq!(h.proposes.last(), Some(&ici));
+    assert_ne!(h.proposes.first(), Some(&ici));
+}
+
+#[test]
+fn les_sorties_se_suivent_puis_l_editeur_se_ferme() {
+    let mut h = dans_l_editeur("suite");
+    fleche(&mut h);
+    let images = h.app.dossiers.images.clone();
+    let (copies, fichiers) = (h.copies.len(), compte(&images));
+    h.retient = true;
+    for t in ['C', 'S', 'S'] {
+        h.touche(Fen::Editeur, Touche::Car(t), CTRL);
+    }
+    h.ev(Ev::FermeDemande(Fen::Editeur));
+    h.attend(0.2);
+    assert!(
+        h.ouvertes.contains(&Fen::Editeur),
+        "rien n'est encore sorti"
+    );
+    h.libere();
+    h.attend(0.3);
+    assert_eq!(
+        (h.copies.len(), compte(&images)),
+        (copies + 1, fichiers + 1)
+    );
+    assert!(!h.ouvertes.contains(&Fen::Editeur), "tout est sorti");
+}
+
+#[test]
+fn une_capture_pendant_une_sortie_attend_son_tour() {
+    let mut h = dans_l_editeur("tour");
+    fleche(&mut h);
+    h.retient = true;
+    h.touche(Fen::Editeur, Touche::Car('C'), CTRL);
+    h.action(Action::PleinEcran);
+    h.attend(0.5);
+    assert!(!editeur(&h).h.doc.vierge(), "les notes sortent encore");
+    let n = h.copies.len();
+    h.libere();
+    h.attend(0.3);
+    assert_eq!(h.copies.len(), n + 2);
+    assert!(editeur(&h).h.doc.vierge(), "la suivante a pris la place");
+    assert!(!editeur(&h).occupe());
+}
+
+#[test]
+fn quitter_demande_d_abord_pour_les_notes() {
+    let mut h = dans_l_editeur("quitte");
+    fleche(&mut h);
+    h.action(Action::Quitter);
+    h.attend(0.3);
+    assert!(!h.quitte && h.ouvertes.contains(&Fen::Editeur));
+    // On se ravise : fermer plus tard ne quitte plus.
+    h.touche(Fen::Editeur, Touche::Echap, RIEN);
+    h.attend(0.5);
+    h.touche(Fen::Editeur, Touche::Car('C'), CTRL);
+    h.attend(0.1);
+    h.ev(Ev::FermeDemande(Fen::Editeur));
+    assert!(!h.quitte && !h.ouvertes.contains(&Fen::Editeur));
+
+    h.action(Action::PleinEcran);
+    h.attend(1.0);
+    fleche(&mut h);
+    h.action(Action::Quitter);
+    h.attend(0.3);
+    h.app.sortie_editeur(Sortie::Fermer);
+    h.tourne();
+    assert!(h.quitte, "sans copier : on quitte");
+}
+
+#[test]
+fn un_travail_perdu_ne_bloque_pas_l_editeur() {
+    let mut h = dans_l_editeur("perdu");
+    fleche(&mut h);
+    h.retient = true;
+    h.touche(Fen::Editeur, Touche::Car('C'), CTRL);
+    h.retenus.clear();
+    h.retient = false;
+    h.ev(Ev::Interrompu);
+    h.attend(0.1);
+    let n = h.copies.len();
+    h.touche(Fen::Editeur, Touche::Car('C'), CTRL);
+    h.attend(0.1);
+    assert_eq!(h.copies.len(), n + 1);
+}
+
+#[test]
+fn chaque_capture_gardee_a_sa_reponse() {
+    use crate::vues::vignettes::Etat;
+    let mut h = Hote::pro("reponses");
+    for _ in 0..2 {
+        h.action(Action::PleinEcran);
+        h.attend(8.0);
+        std::thread::sleep(std::time::Duration::from_millis(5));
+    }
+    let l = fichiers::recents(&h.app.dossiers);
+    h.action(Action::Historique);
+    h.attend(1.0);
+    h.retient = true;
+    h.app.geste_garde(l[0].nom.clone(), Geste::Copier);
+    h.app.geste_garde(l[1].nom.clone(), Geste::Enregistrer);
+    h.tourne();
+    h.libere();
+    let Some(Vue::Historique(v)) = h.app.vues.get(&Fen::Historique) else {
+        panic!("pas d'historique")
+    };
+    assert_eq!(v.etat(&l[0].nom), Some(Etat::Copiee));
+    assert_eq!(v.etat(&l[1].nom), Some(Etat::Enregistree));
+}
+
+#[test]
+fn garder_moins_de_captures_n_efface_rien_tout_de_suite() {
+    let mut h = Hote::pro("gardes");
+    let d = h.app.dossiers.clone();
+    for _ in 0..2 {
+        h.action(Action::PleinEcran);
+        h.attend(8.0);
+        std::thread::sleep(std::time::Duration::from_millis(5));
+    }
+    h.app.regle(Reglage::Gardes(0));
+    h.tourne();
+    assert_eq!(fichiers::recents(&d).len(), 2, "on peut encore revenir");
+    h.action(Action::PleinEcran);
+    h.attend(1.0);
+    assert!(fichiers::recents(&d).is_empty(), "la suivante fait le tri");
 }
 
 #[test]
@@ -667,4 +797,164 @@ fn entree_pose_le_texte_et_echap_l_abandonne() {
     h.attend(0.1);
     assert_eq!(textes(&h), ["un\ndeux"], "Échap ne garde rien");
     assert!(h.ouvertes.contains(&e));
+}
+
+#[test]
+fn tout_choisir_effacer_copier() {
+    let mut h = dans_l_editeur("tout-efface");
+    let e = Fen::Editeur;
+    let nue = editeur(&h).base.clone();
+    let c = milieu(&h, e);
+    let tape = |h: &mut Hote, t: &str| {
+        h.t += 0.02;
+        h.passe(
+            e,
+            Entrees {
+                saisie: t.into(),
+                ..Default::default()
+            },
+        );
+    };
+    h.touche(e, Touche::Car('A'), RIEN);
+    h.tire(e, (c.0 - 100.0, c.1 - 60.0), (c.0 - 60.0, c.1 + 20.0));
+    h.touche(e, Touche::Car('R'), RIEN);
+    h.tire(e, (c.0 + 20.0, c.1 - 80.0), (c.0 + 100.0, c.1 + 10.0));
+    h.touche(e, Touche::Car('B'), RIEN);
+    h.tire(e, (c.0 - 100.0, c.1 + 40.0), (c.0 + 40.0, c.1 + 60.0));
+    h.touche(e, Touche::Car('T'), RIEN);
+    h.clic(e, c.0 + 60.0, c.1 + 60.0);
+    for l in "Voilà l'été !".chars() {
+        tape(&mut h, &l.to_string());
+    }
+    h.touche(e, Touche::Entree, Mods { maj: true, ..RIEN });
+    for l in "Ça marche.".chars() {
+        tape(&mut h, &l.to_string());
+    }
+    h.touche(e, Touche::Entree, RIEN);
+    h.attend(0.5);
+    assert_eq!(editeur(&h).h.doc.objets.len(), 4);
+    h.touche(e, Touche::Car('C'), CTRL);
+    h.attend(1.0);
+    h.touche(e, Touche::Car('A'), CTRL);
+    h.attend(0.5);
+    h.touche(e, Touche::Suppr, RIEN);
+    h.attend(0.3);
+    assert!(editeur(&h).h.doc.objets.is_empty());
+    h.touche(e, Touche::Car('C'), CTRL);
+    h.attend(1.0);
+    assert_eq!(h.derniere_image().o, nue.o);
+    h.touche(e, Touche::Car('Z'), CTRL);
+    h.attend(0.3);
+    assert_eq!(editeur(&h).h.doc.objets.len(), 4);
+}
+
+/// Une fenêtre à laquelle personne ne touche ne coûte rien, même sous un pointeur au repos.
+#[test]
+fn au_calme_rien_ne_se_redessine() {
+    let mut h = dans_l_editeur("calme");
+    let e = Fen::Editeur;
+    fleche(&mut h);
+    h.touche(e, Touche::Car('C'), CTRL);
+    let calmes = |h: &mut Hote, quoi: &str| {
+        // Les vignettes, elles, montrent le temps qui passe.
+        for f in h
+            .ouvertes
+            .clone()
+            .into_iter()
+            .filter(|f| *f != Fen::Vignettes)
+        {
+            let p = &h.app.poses[&f];
+            let (l, b) = (p.r.l as f32 / p.k, p.r.h as f32 / p.k);
+            for s in [None, Some(pt(l * 0.4, 20.0)), Some(pt(l * 0.5, b * 0.5))] {
+                h.redessins(f, s, 3.0);
+                let n = h.redessins(f, s, 5.0);
+                assert_eq!(n, 0, "{quoi} {f:?} {s:?} se redessine tout seul");
+            }
+        }
+    };
+    calmes(&mut h, "éditeur");
+    h.touche(e, Touche::Echap, RIEN);
+    h.touche(e, Touche::Echap, RIEN);
+    h.attend(8.0);
+    assert!(h.ouvertes.is_empty());
+    for a in [
+        Action::Barre,
+        Action::Reglages,
+        Action::Historique,
+        Action::Zone,
+        Action::Fenetre,
+        Action::Pipette,
+    ] {
+        h.action(a);
+        calmes(&mut h, a.cle());
+        for f in h.ouvertes.clone() {
+            h.touche(f, Touche::Echap, RIEN);
+        }
+        h.attend(2.0);
+        assert!(h.ouvertes.is_empty(), "{a:?}");
+    }
+}
+
+fn preuve_film(nom: &str) -> Hote {
+    let mut h = Hote::pro(nom);
+    h.action(Action::Video);
+    h.tire(V, (100.0, 100.0), (400.0, 300.0));
+    h.attend(3.3);
+    h.ev(Ev::Film(EvFilm::Parti));
+    h.attend(1.0);
+    h
+}
+
+#[test]
+fn preuve_barre_des_taches_qui_bouge_n_arrete_pas_le_film() {
+    let mut h = preuve_film("p-barre");
+    let mut e = h.app.ecrans.clone();
+    e[1].travail.h -= 40;
+    h.ev(Ev::Ecrans(e));
+    assert_ne!(
+        h.films.last(),
+        Some(&OrdreFilm::Arrete),
+        "film arrêté par la zone de travail"
+    );
+}
+
+#[test]
+fn preuve_verrou_pendant_le_retardateur() {
+    let mut h = Hote::new("p-verrou");
+    h.app.reglages.retard = 3;
+    h.action(Action::PleinEcran);
+    h.attend(1.0);
+    h.ev(Ev::Verrouillee);
+    h.attend(4.0);
+    assert!(
+        h.copies.is_empty(),
+        "une capture est partie, session verrouillée"
+    );
+}
+
+#[test]
+fn preuve_epingle_d_un_ecran_debranche() {
+    let mut h = Hote::new("p-epingle");
+    let i = Pixels::uni(200, 150, hex(0xFF8000)).partage();
+    assert!(h.app.epingle(Source::de(i), Some((1100, 200))));
+    h.tourne();
+    h.attend(0.5);
+    let f = *h
+        .ouvertes
+        .iter()
+        .find(|f| matches!(f, Fen::Epingle(_)))
+        .unwrap();
+    let e = h.app.ecrans[0];
+    h.ev(Ev::Ecrans(vec![e]));
+    h.attend(0.5);
+    // Windows, lui, a pu ramener la fenêtre ; l'app ne le sait pas.
+    h.app.pointeur = (300, 200);
+    h.app.bouge_epingle(f, true);
+    h.app.pointeur = (310, 210);
+    h.app.bouge_epingle(f, false);
+    let r = h.app.poses[&f].r;
+    assert!(
+        r.x < e.r.droite(),
+        "l'épingle repart hors de l'écran : {r:?}"
+    );
 }

@@ -868,7 +868,7 @@ impl Historique {
         }
     }
     fn garde(&mut self, avant: Document) {
-        if avant == self.doc {
+        if avant.pareil(&self.doc) {
             return;
         }
         self.passe.push(avant);

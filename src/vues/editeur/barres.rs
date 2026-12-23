@@ -76,10 +76,11 @@ impl Editeur {
         let y = (cadre::HAUTEUR - h) / 2.0;
         let temps = ui.e.temps;
         const MERCI: f64 = 1.5;
-        let dit = self.dit.filter(|d| temps - d.1 < MERCI).map(|d| d.0);
+        self.dit = self.dit.filter(|d| temps - d.1 < MERCI);
         if let Some(d) = self.dit {
-            ui.reveille_dans((MERCI + 0.01 - (temps - d.1)) as f32);
+            ui.reveille_dans((MERCI - (temps - d.1)) as f32);
         }
+        let dit = self.dit.map(|d| d.0);
         let occupe = self.occupe;
         let place = |l: &mut Rect, large: f32| {
             let r = l.prend_droite(large);
@@ -97,14 +98,7 @@ impl Editeur {
             ("Copier", Icone::Copier)
         };
         if ui
-            .bouton_si(
-                id("copier"),
-                r,
-                nom,
-                Some(ic),
-                Genre::Principal,
-                occupe.is_none(),
-            )
+            .bouton(id("copier"), r, nom, Some(ic), Genre::Principal)
             .clic
         {
             self.demande(ui, Sortie::Copier { ferme: true });
@@ -131,11 +125,7 @@ impl Editeur {
         ui.t.ombre(tout, 9.0, 3.0, 1.0, th.noir_ombre(0.09));
         ui.t.arrondi(tout, 9.0, th.leve);
         for (cle, r, clic) in [("enregistrer", corps, 0), ("sous", fleche, 1)] {
-            let rep = if occupe.is_none() {
-                ui.zone_clavier(id(cle), r, Curseur::Fleche)
-            } else {
-                Default::default()
-            };
+            let rep = ui.zone_clavier(id(cle), r, Curseur::Fleche);
             let s = ui.oui(id((cle, "s")), rep.survol, Ressort::VIF);
             let p = ui.oui(id((cle, "p")), rep.tenu && rep.survol, Ressort::VIF);
             ui.coupe(r, 0.0);
@@ -184,14 +174,7 @@ impl Editeur {
             if actif {
                 ui.t.arrondi(r, 9.0, th.accent.alpha(0.14));
             }
-            let rep = ui.bouton_icone_si(
-                i,
-                r,
-                if attend { Icone::Rien } else { ic },
-                18.0,
-                Genre::Discret,
-                occupe.is_none(),
-            );
+            let rep = ui.bouton_icone(i, r, if attend { Icone::Rien } else { ic }, Genre::Discret);
             if attend {
                 ui.attente(r.centre(), 7.0, th.accent_texte);
             }

@@ -2,7 +2,7 @@
 
 use super::*;
 use crate::couleur::hex;
-use crate::geo::pt;
+use crate::geo::{pt, Pt};
 use crate::logiciel::PolicesLogicielles;
 use crate::modele::fichiers;
 use crate::pixels::{Image, Pixels};
@@ -32,6 +32,11 @@ pub struct Hote {
     /// Les pixels de l'écran figé arrivent plus tard, comme sur une vraie carte.
     pub tarde: Option<(u32, u8)>,
     pub tardif: bool,
+    /// Copies, rendus et écritures n'aboutissent qu'à `libere`.
+    pub retient: bool,
+    pub retenus: Vec<Effet>,
+    /// Dossiers et noms proposés par « Enregistrer sous… ».
+    pub proposes: Vec<(std::path::PathBuf, String)>,
 }
 
 pub fn ecran_essai() -> Pixels {
@@ -84,6 +89,9 @@ impl Hote {
             quitte: false,
             tarde: None,
             tardif: false,
+            retient: false,
+            retenus: Vec::new(),
+            proposes: Vec::new(),
         }
     }
 
@@ -118,8 +126,19 @@ impl Hote {
         panic!("l'app ne se calme pas");
     }
 
+    pub fn libere(&mut self) {
+        self.retient = false;
+        for e in std::mem::take(&mut self.retenus) {
+            self.effet(e);
+        }
+        self.tourne();
+    }
+
     fn effet(&mut self, e: Effet) {
         match e {
+            Effet::Fil(_) | Effet::Copie(..) | Effet::Rendu(..) if self.retient => {
+                self.retenus.push(e);
+            }
             Effet::Ouvre(f, p) => {
                 assert!(p.r.l > 0 && p.r.h > 0, "{f:?} sans taille");
                 self.ouvertes.insert(f);
@@ -181,7 +200,10 @@ impl Hote {
                 let i = crate::logiciel::Logiciel::new().peindre(&cmds, l, h, None);
                 self.app.recoit(Ev::Rendu(x, Some(i.partage())));
             }
-            Effet::EnregistreSous { .. } => self.app.recoit(Ev::Sous(self.sous.clone())),
+            Effet::EnregistreSous { dossier, nom, .. } => {
+                self.proposes.push((dossier, nom));
+                self.app.recoit(Ev::Sous(self.sous.clone()));
+            }
             Effet::Raccourcis(_) => self.app.recoit(Ev::Raccourcis(Vec::new())),
             Effet::ImprEcran(v) => self.app.recoit(Ev::ImprEcran {
                 a_nous: v,
@@ -216,6 +238,29 @@ impl Hote {
                 self.passe(f, Entrees::default());
             }
         }
+    }
+
+    /// Combien de fois cette fenêtre se redessine en `s` secondes, sans que rien n'arrive.
+    pub fn redessins(&mut self, f: Fen, souris: Option<Pt>, s: f64) -> usize {
+        let (fin, mut n) = (self.t + s, 0);
+        let e = || Entrees {
+            souris,
+            ..Entrees::default()
+        };
+        while let Some(p) = self.passe(f, e()) {
+            let suite = match p.reveil {
+                _ if p.anime || self.app.sales.contains(&f) => self.t + 1.0 / 60.0,
+                Some(r) => r,
+                None => break,
+            };
+            if suite >= fin {
+                break;
+            }
+            self.t = suite;
+            n += 1;
+        }
+        self.t = fin;
+        n
     }
 
     pub fn souris(&mut self, f: Fen, x: f32, y: f32, appui: bool, bouton: bool, relache: bool) {

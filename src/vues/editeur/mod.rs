@@ -18,7 +18,8 @@ use crate::pixels::Image;
 use crate::ui::{id, Curseur, EtatChamp, Mods, Touche, Ui};
 use barres::Nuancier;
 pub use lecture::Lecture;
-use std::collections::BTreeSet;
+use std::collections::{BTreeSet, VecDeque};
+use std::path::PathBuf;
 use std::sync::Arc;
 
 /// Ce que la fenêtre ajoute à l'image, et sa taille minimale.
@@ -261,7 +262,13 @@ pub struct Editeur {
     ouvert: Ouvert,
     /// Le document tel qu'il est sorti la dernière fois, et celui qui est en train de sortir.
     sorti: Document,
-    part: Option<Document>,
+    part: Option<(Sortie, Document)>,
+    /// Les sorties demandées pendant qu'une autre se faisait.
+    suite: VecDeque<Sortie>,
+    /// Se fermer dès que tout est sorti.
+    pub ferme_apres: bool,
+    /// Le `.breezy` ouvert ou enregistré.
+    pub fichier: Option<PathBuf>,
     /// L'outil à reprendre en quittant le fond.
     avant_fond: Outil,
     /// Ce qui s'exporte, puis ce qui vient d'aboutir.
@@ -294,6 +301,9 @@ impl Editeur {
         Editeur {
             sorti: doc.clone(),
             part: None,
+            suite: VecDeque::new(),
+            ferme_apres: false,
+            fichier: None,
             avant_fond: Fleche,
             h: Historique::new(doc),
             base,
@@ -330,10 +340,12 @@ impl Editeur {
         self.ouvert = Ouvert::Fermer(Volet::default());
         false
     }
-    pub fn commence_sortie(&mut self, b: Bouton) {
-        self.occupe = Some(b);
-        self.dit = None;
-        self.part = Some(self.h.doc.clone());
+    pub fn demande_ouverte(&self) -> bool {
+        matches!(self.ouvert, Ouvert::Fermer(_))
+    }
+    /// Une sortie se fait, ou attend son tour.
+    pub fn occupe(&self) -> bool {
+        self.occupe.is_some() || !self.suite.is_empty()
     }
     /// Une sortie a abouti, ou non.
     pub fn sortie_faite(&mut self, b: Bouton, ok: bool, temps: f64) {
@@ -343,10 +355,22 @@ impl Editeur {
         let part = self.part.take();
         if ok {
             self.dit = Some((b, temps));
-            // Une épingle disparaît avec l'app : l'image n'est encore gardée nulle part.
-            if !matches!(b, Bouton::Texte | Bouton::Epingler) {
-                self.sorti = part.unwrap_or_else(|| self.h.doc.clone());
-            }
+        }
+        // Une épingle disparaît avec l'app : l'image n'est encore gardée nulle part.
+        if let (true, Some((_, d))) = (ok && b != Bouton::Epingler, part) {
+            self.sorti = d;
+        }
+    }
+    #[cfg(test)]
+    pub fn sort(&mut self, s: Sortie) {
+        self.suite.push_back(s);
+    }
+    /// Plus rien à attendre : la réponse ne viendra pas.
+    pub fn libere(&mut self) {
+        (self.occupe, self.part) = (None, None);
+        self.suite.clear();
+        if self.lecture.lit() {
+            self.lecture = Lecture::default();
         }
     }
 
@@ -375,17 +399,40 @@ impl Editeur {
         {
             self.h.finit();
         }
+        if self.occupe.is_none() {
+            if let Some(s) = self.suite.pop_front() {
+                self.demande(ui, s);
+            }
+        }
     }
 
     fn demande(&mut self, ui: &mut Ui, s: Sortie) {
-        // Une sortie à la fois.
-        if self.occupe.is_some() && !matches!(s, Sortie::Fermer | Sortie::CopierTexte) {
+        let b = match s {
+            Sortie::CopierTexte | Sortie::Fermer => return ui.dire(Msg::Editeur(s)),
+            Sortie::Copier { .. } => Some(Bouton::Copier),
+            Sortie::Enregistrer | Sortie::EnregistrerSous | Sortie::Breezy => {
+                Some(Bouton::Enregistrer)
+            }
+            Sortie::Epingler => Some(Bouton::Epingler),
+            Sortie::Glisser => Some(Bouton::Glisser),
+            Sortie::Texte => None,
+        };
+        self.finit_texte();
+        // Une sortie à la fois, chacune à son tour ; deux fois la même ne compte qu'une fois.
+        if self.occupe.is_some() {
+            let deja = match (self.suite.back(), &self.part) {
+                (Some(x), _) => *x == s,
+                (None, Some((x, d))) => *x == s && d.pareil(&self.h.doc),
+                _ => false,
+            };
+            if !deja && s != Sortie::Glisser {
+                self.suite.push_back(s);
+            }
             return;
         }
-        self.finit_texte();
         rendu::mesure_tout(&mut self.h.doc, ui.f);
         self.rendue = match s {
-            Sortie::CopierTexte | Sortie::Fermer | Sortie::Breezy => None,
+            Sortie::Breezy => None,
             // Ce qui est masqué ne se lit pas. Sans fond ni recadrage, les mots restent à leur place.
             Sortie::Texte if self.h.doc.objets.is_empty() => None,
             Sortie::Texte => {
@@ -395,6 +442,11 @@ impl Editeur {
             }
             _ => Some(rendu::sortie(&self.h.doc, &self.base, ui.f)),
         };
+        if b.is_some() {
+            self.occupe = b;
+            self.dit = None;
+            self.part = Some((s, self.h.doc.clone()));
+        }
         ui.dire(Msg::Editeur(s));
     }
 
@@ -1437,13 +1489,13 @@ impl Editeur {
                 const MINI: f32 = 8.0;
                 let (mut x0, mut y0, mut x1, mut y1) = (a.x, a.y, a.droite(), a.bas());
                 match b.0 {
-                    -1 => x0 = (x0 + d.x).clamp(t.x, x1 - MINI),
-                    1 => x1 = (x1 + d.x).clamp(x0 + MINI, t.droite()),
+                    -1 => x0 = (x0 + d.x).clamp(t.x, (x1 - MINI).max(t.x)),
+                    1 => x1 = (x1 + d.x).clamp((x0 + MINI).min(t.droite()), t.droite()),
                     _ => {}
                 }
                 match b.1 {
-                    -1 => y0 = (y0 + d.y).clamp(t.y, y1 - MINI),
-                    1 => y1 = (y1 + d.y).clamp(y0 + MINI, t.bas()),
+                    -1 => y0 = (y0 + d.y).clamp(t.y, (y1 - MINI).max(t.y)),
+                    1 => y1 = (y1 + d.y).clamp((y0 + MINI).min(t.bas()), t.bas()),
                     _ => {}
                 }
                 self.h.doc.recadre(rect(x0, y0, x1 - x0, y1 - y0));

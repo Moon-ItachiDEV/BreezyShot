@@ -5,6 +5,12 @@ use crate::modele::{fichiers, formats};
 use crate::vues::historique as vue;
 use crate::vues::vignettes::Etat;
 
+/// Une capture gardée en route, et si c'est vers un fichier.
+pub struct EnMain {
+    nom: String,
+    ecrit: bool,
+}
+
 impl App {
     pub(super) fn ouvre_historique(&mut self) {
         if self.vues.contains_key(&Fen::Historique) {
@@ -75,18 +81,22 @@ impl App {
         const PARTIE: &str = "La capture n'est plus dans l'historique.";
         match g {
             Geste::Copier => {
-                self.garde_en_main = Some(nom);
+                let pour = self.prend_garde(nom, false);
                 self.effets.push(Effet::Fil(Box::new(move || match lit() {
-                    Some(s) => Ev::ACopier(Pour::Garde, s),
-                    None => Ev::Copie(Pour::Garde, Err(PARTIE.into())),
+                    Some(s) => Ev::ACopier(pour, s),
+                    None => Ev::Copie(pour, Err(PARTIE.into())),
                 })));
             }
             Geste::Enregistrer => {
                 // Un double clic n'écrit pas deux fichiers.
-                if std::mem::replace(&mut self.garde_s_ecrit, true) {
+                if self
+                    .gardes_en_main
+                    .values()
+                    .any(|m| m.ecrit && m.nom == nom)
+                {
                     return;
                 }
-                self.garde_en_main = Some(nom);
+                let pour = self.prend_garde(nom, true);
                 let (d, n, f) = (
                     self.dossier_images(),
                     self.nom_fichier(ms),
@@ -96,7 +106,7 @@ impl App {
                     let r = lit()
                         .ok_or(PARTIE.to_string())
                         .and_then(|s| cartes::ecrit(&s, &d, &n, f));
-                    Ev::Enregistre(Pour::Garde, r)
+                    Ev::Enregistre(pour, r)
                 })));
             }
             Geste::Annoter => {
@@ -113,12 +123,12 @@ impl App {
                 })));
             }
             Geste::Glisser => {
-                self.garde_en_main = Some(nom);
+                let pour = self.prend_garde(nom, false);
                 let (temp, n) = (self.dossiers.temp.clone(), self.nom_fichier(ms));
                 self.effets.push(Effet::Fil(Box::new(move || {
                     let c =
                         lit().and_then(|s| fichiers::ecrit_libre(&temp, &n, "png", s.png()).ok());
-                    Ev::Pret(Fen::Historique, Pour::Garde, c)
+                    Ev::Pret(Fen::Historique, pour, c)
                 })));
             }
             Geste::Supprimer => {
@@ -131,19 +141,32 @@ impl App {
         }
     }
 
+    /// Chaque capture en route a son numéro : la réponse retrouve la bonne carte.
+    fn prend_garde(&mut self, nom: String, ecrit: bool) -> Pour {
+        let n = self.jeton();
+        self.gardes_en_main.insert(n, EnMain { nom, ecrit });
+        Pour::Garde(n)
+    }
+    pub(super) fn garde_perdue(&mut self, n: u32) {
+        self.gardes_en_main.remove(&n);
+    }
+
     /// Une capture gardée a été copiée ou enregistrée : sa carte le dit.
-    pub(super) fn garde_dit(&mut self, e: Etat) {
-        let (t, Some(nom)) = (self.temps, self.garde_en_main.take()) else {
+    pub(super) fn garde_dit(&mut self, n: u32, e: Etat) {
+        let (t, Some(m)) = (self.temps, self.gardes_en_main.remove(&n)) else {
             return;
         };
         if let Some(v) = self.vue_historique() {
-            v.dit(&nom, e, t);
+            v.dit(&m.nom, e, t);
         }
     }
-    pub(super) fn garde_prete(&mut self, c: std::path::PathBuf) {
-        let nom = self.garde_en_main.take().unwrap_or_default();
-        let image = self.vue_historique().and_then(|v| v.image(&nom));
-        self.effets.push(Effet::Glisse(Pour::Garde, vec![c], image));
+    pub(super) fn garde_prete(&mut self, n: u32, c: Option<std::path::PathBuf>) {
+        let (Some(m), Some(c)) = (self.gardes_en_main.remove(&n), c) else {
+            return;
+        };
+        let image = self.vue_historique().and_then(|v| v.image(&m.nom));
+        self.effets
+            .push(Effet::Glisse(Pour::Garde(n), vec![c], image));
     }
 
     pub(super) fn vide_historique(&mut self) {

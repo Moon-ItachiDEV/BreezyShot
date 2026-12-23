@@ -177,11 +177,7 @@ impl App {
 
     /// Historique et dossier d'images, sur un autre fil : le PNG n'est fait qu'une fois.
     fn range(&mut self, id: u32, source: Source, ms: i64) {
-        let gardes = if self.pro() {
-            self.reglages.gardes as usize
-        } else {
-            0
-        };
+        let gardes = self.pro().then_some(self.reglages.gardes as usize);
         let d = self.dossiers.clone();
         let fichier = self.reglages.enregistrer.then(|| {
             (
@@ -192,8 +188,11 @@ impl App {
         });
         self.effets.push(Effet::Fil(Box::new(move || {
             let png = source.png();
-            let recent = (gardes > 0).then(|| {
-                fichiers::garde(&d, png, gardes).map(|c| {
+            if gardes == Some(0) {
+                fichiers::taille_recents(&d, 0);
+            }
+            let recent = gardes.filter(|n| *n > 0).map(|n| {
+                fichiers::garde(&d, png, n).map(|c| {
                     c.file_name()
                         .unwrap_or_default()
                         .to_string_lossy()
@@ -239,6 +238,18 @@ impl App {
         self.oublie_prises();
     }
 
+    /// Un travail s'est arrêté en route : plus rien n'attend sa réponse.
+    pub(super) fn interrompu(&mut self) {
+        self.gardes_en_main.clear();
+        for p in self.prises.values_mut() {
+            (p.attend_copie, p.attend_fichier) = (false, false);
+        }
+        if let Some(v) = self.editeur() {
+            v.libere();
+        }
+        self.erreur("L'action n'a pas abouti", "Une erreur est survenue.", false);
+    }
+
     pub(super) fn copie_faite(&mut self, p: Pour, r: Result<(), String>) {
         if let Pour::Editeur { ferme } = p {
             self.editeur_copie(ferme, r.is_ok());
@@ -248,6 +259,9 @@ impl App {
                 if let Some(p) = self.prises.get_mut(&id) {
                     p.attend_copie = false;
                 }
+            }
+            if let Pour::Garde(n) = p {
+                self.garde_perdue(n);
             }
             self.erreur("Impossible de copier", e, false);
             return;
@@ -275,7 +289,7 @@ impl App {
             }
             Pour::Texte(t) => self.reussite(t),
             Pour::EditeurTexte => self.reussite("Texte copié"),
-            Pour::Garde => self.garde_dit(Etat::Copiee),
+            Pour::Garde(n) => self.garde_dit(n, Etat::Copiee),
             Pour::Epingle(id) => self.epingle_copiee(id),
             Pour::Rien | Pour::Editeur { .. } => {}
         }
@@ -380,13 +394,13 @@ impl App {
 
     pub(super) fn enregistree(&mut self, pour: Pour, r: Result<PathBuf, String>) {
         if let Pour::Editeur { .. } = pour {
-            self.editeur_enregistre(r.is_ok());
+            self.editeur_enregistre(r.as_ref().ok());
             if r.is_ok() {
                 return;
             }
         }
         match pour {
-            Pour::Garde => self.garde_s_ecrit = false,
+            Pour::Garde(n) if r.is_err() => self.garde_perdue(n),
             Pour::Carte(id) => {
                 if let Some(p) = self.prises.get_mut(&id) {
                     p.attend_fichier = false;
@@ -408,7 +422,7 @@ impl App {
                     self.reussite("Enregistré");
                 }
             }
-            (Ok(_), Pour::Garde) => self.garde_dit(Etat::Enregistree),
+            (Ok(_), Pour::Garde(n)) => self.garde_dit(n, Etat::Enregistree),
             (Ok(_), _) => self.reussite("Enregistré"),
         }
     }

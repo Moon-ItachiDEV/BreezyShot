@@ -98,6 +98,24 @@ impl App {
         self.place(f, pose);
     }
 
+    /// Un écran est parti : ses épingles reviennent sur l'écran principal.
+    pub(super) fn ramene_epingles(&mut self) {
+        let l: Vec<Fen> = self.vues.keys().copied().collect();
+        for f in l {
+            let Some(Vue::Epingle(v)) = self.vues.get_mut(&f) else {
+                continue;
+            };
+            let c = v.place().centre();
+            let vue = |e: &Ecran| e.r.contient(c.x as i32, c.y as i32);
+            if let Some(t) = self.ecrans.first().map(|e| e.travail) {
+                if !self.ecrans.iter().any(vue) {
+                    v.deplace(pt(t.x as f32 + 40.0, t.y as f32 + 40.0));
+                }
+                self.suit_epingle(f);
+            }
+        }
+    }
+
     pub(super) fn bouge_epingle(&mut self, f: Fen, debut: bool) {
         let (Fen::Epingle(id), p) = (f, self.pointeur) else {
             return;

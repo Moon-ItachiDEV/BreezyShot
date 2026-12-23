@@ -106,14 +106,8 @@ impl App {
             Reglage::Film60(v) => g.film_60 = v,
             Reglage::FilmSon(v) => g.film_son = v,
             Reglage::FilmClics(v) => g.film_clics = v,
-            Reglage::Gardes(v) => {
-                g.gardes = v;
-                let d = self.dossiers.clone();
-                self.effets.push(Effet::Fil(Box::new(move || {
-                    fichiers::taille_recents(&d, v as usize);
-                    Ev::Efface(true)
-                })));
-            }
+            // Rien ne s'efface tout de suite : la capture suivante fera le tri.
+            Reglage::Gardes(v) => g.gardes = v,
             Reglage::Vider => {
                 let d = self.dossiers.clone();
                 return self.effets.push(Effet::Fil(Box::new(move || {

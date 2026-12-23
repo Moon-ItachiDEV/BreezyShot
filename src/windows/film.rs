@@ -12,7 +12,7 @@ use crate::modele::fichiers::{cause, cree_libre};
 use crate::pixels::{Image, Pixels};
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
-use std::sync::mpsc::{channel, Receiver, Sender, TryRecvError};
+use std::sync::mpsc::{channel, Receiver, RecvTimeoutError, Sender, TryRecvError};
 use std::thread::JoinHandle;
 use std::time::{Duration, Instant};
 use windows::core::Interface;
@@ -294,11 +294,17 @@ fn tourne(d: &DemandeFilm, dossier: &Path, nom: &str, ordres: &Receiver<OrdreFil
                     if let Err(e) = son(&mut sortie, base, t) {
                         break 'film Err(e);
                     }
+                    let limite = Instant::now() + Duration::from_secs(30 * 60);
                     loop {
-                        match ordres.recv() {
+                        let reste = limite.saturating_duration_since(Instant::now());
+                        match ordres.recv_timeout(reste) {
                             Ok(OrdreFilm::Pause(false)) => break,
                             Ok(OrdreFilm::Micro(oui)) => micro(oui),
                             Ok(OrdreFilm::Jette) => break 'film Ok(None),
+                            Err(RecvTimeoutError::Timeout) => {
+                                coupe = Some("La pause a duré trente minutes.".to_string());
+                                break 'film Ok(Some(t));
+                            }
                             Ok(OrdreFilm::Arrete) | Err(_) => break 'film Ok(Some(t)),
                             Ok(_) => {}
                         }
@@ -369,6 +375,11 @@ fn tourne(d: &DemandeFilm, dossier: &Path, nom: &str, ordres: &Receiver<OrdreFil
 
     let fin = match r {
         Ok(Some(t)) => t,
+        // Une écriture refusée ne coûte que la suite : ce qui est écrit se garde.
+        Err(c) if faites > 0 => {
+            coupe = Some(c);
+            instant(n)
+        }
         r => {
             sortie.jette();
             efface();
@@ -379,7 +390,11 @@ fn tourne(d: &DemandeFilm, dossier: &Path, nom: &str, ordres: &Receiver<OrdreFil
         }
     };
     attend_le_son();
-    let r = son(&mut sortie, base, fin).and_then(|()| sortie.finit(fin));
+    let queue = son(&mut sortie, base, fin);
+    let r = match coupe {
+        Some(_) => sortie.finit(fin),
+        None => queue.and_then(|()| sortie.finit(fin)),
+    };
     drop(vue);
     crate::journal::note(&format!(
         "film {ext} {}x{} {} images, {passees} passees, {} ms",
@@ -397,8 +412,11 @@ fn tourne(d: &DemandeFilm, dossier: &Path, nom: &str, ordres: &Receiver<OrdreFil
         drop(f);
         super::installe::insiste(|| std::fs::rename(&partiel, &chemin))
             .or_else(|_| std::fs::copy(&partiel, &chemin).map(|_| ()))
-            .map(|()| chemin)
-            .map_err(|e| cause(&e, dossier))
+            .map_err(|e| {
+                let _ = std::fs::remove_file(&chemin);
+                cause(&e, dossier)
+            })?;
+        Ok(chemin)
     });
     match pose {
         Ok(chemin) => Fin::Fait(BilanFilm {

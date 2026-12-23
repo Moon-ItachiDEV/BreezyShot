@@ -325,7 +325,11 @@ impl Mp4 {
             let un = 10_000_000 / self.cadence as i64;
             let a = fin.max(de + un);
             // Peut recommencer avec le codeur de Windows : l'image est alors déjà écrite.
-            self.donne(b, de, a)?;
+            let derniere = self.donne(b, de, a);
+            // Refusée en fin de film : il se ferme sans elle.
+            if self.ecrites == 0 {
+                derniere?;
+            }
         }
         let r = unsafe { self.w.Finalize() };
         lache(&self.w);

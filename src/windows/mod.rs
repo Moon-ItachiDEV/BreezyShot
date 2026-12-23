@@ -48,6 +48,10 @@ pub enum Interne {
     /// Presse-papiers prêt à être rempli, par le fil qui tient la fenêtre.
     Copie(crate::app::Pour, copie::Prete, u32),
     Demande(Demande),
+    /// L'icône de la zone de notification, à poser ; combien de fois elle a été refusée.
+    Icone(u32),
+    /// Impr. écran, que Windows n'a pas encore lâchée.
+    ImprEcran(u32),
 }
 
 static FILE: Mutex<VecDeque<Interne>> = Mutex::new(VecDeque::new());

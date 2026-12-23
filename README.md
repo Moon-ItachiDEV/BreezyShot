@@ -50,7 +50,7 @@ texte lu, ni contenu du presse-papiers.
 | --- | --- |
 | Historique | Les 50 dernières captures, à copier, annoter, épingler ou glisser. |
 | Copier le texte | Le texte d'une zone ou d'une image, et les QR codes. Lu sur l'ordinateur. |
-| Capture défilante | Une page entière, qui défile seule ou à la molette, jusqu'à 16 384 px. |
+| Capture défilante | Une page entière, qui défile seule ou à la molette, jusqu'à 16 000 px de haut. |
 | Vidéo et GIF | MP4 (H.264) avec le son de l'ordinateur et le micro, ou GIF. |
 | Fichiers `.breezy` | L'image et ses annotations, à rouvrir et à modifier plus tard. |
 

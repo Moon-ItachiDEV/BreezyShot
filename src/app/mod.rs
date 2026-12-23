@@ -124,9 +124,10 @@ pub struct App {
     defile: Option<film::Defile>,
     /// Épingle prise à la souris : où était le pointeur, où était son coin.
     prise: Option<(u32, (i32, i32), crate::geo::Pt)>,
-    /// Capture de l'historique dont on attend la copie ou l'enregistrement.
-    garde_en_main: Option<String>,
-    garde_s_ecrit: bool,
+    /// Captures de l'historique en route vers le presse-papiers, un dossier ou une autre app.
+    gardes_en_main: BTreeMap<u32, garde::EnMain>,
+    /// On quitte dès que l'éditeur se ferme.
+    quitte_apres: bool,
     /// La fenêtre cliquée pendant le choix, pour la faire défiler.
     cible: Option<isize>,
     /// Échap et Entrée, prises à tout Windows.
@@ -175,8 +176,8 @@ impl App {
             film: None,
             defile: None,
             prise: None,
-            garde_en_main: None,
-            garde_s_ecrit: false,
+            gardes_en_main: BTreeMap::new(),
+            quitte_apres: false,
             cible: None,
             globales: (false, false),
             menu_perdu: -1.0,
@@ -321,6 +322,8 @@ impl App {
                 self.ferme(f);
                 self.annule();
             }
+            Fen::Decompte => self.echap(),
+            Fen::Film | Fen::Defilante => self.arrete(f),
             f => self.ferme(f),
         }
     }
@@ -378,6 +381,10 @@ impl App {
         }
         if f == Fen::Vignettes {
             self.oublie_prises();
+        }
+        // La question de l'éditeur est restée sans suite : on ne quitte plus.
+        if let Some(Vue::Editeur(v)) = self.vues.get(&Fen::Editeur) {
+            self.quitte_apres &= v.demande_ouverte() || v.occupe();
         }
         self.suit_globales();
         passe
@@ -462,13 +469,30 @@ impl App {
             }
             Ev::Relance => self.montre_barre(),
             Ev::Ecrans(e) => {
-                if self.ecrans != e {
-                    self.ecrans = e;
+                // La barre des tâches qui bouge n'est pas un écran qui change.
+                let memes = self.ecrans.len() == e.len()
+                    && self
+                        .ecrans
+                        .iter()
+                        .zip(&e)
+                        .all(|(a, b)| a.r == b.r && a.k == b.k);
+                self.ecrans = e;
+                if !memes {
                     self.interrompt();
+                    self.annule();
+                    self.ramene_epingles();
+                }
+            }
+            Ev::Verrouillee => {
+                self.interrompt();
+                // Un retardateur ou un choix ne doivent pas finir sur l'écran de verrouillage.
+                if matches!(
+                    self.etape,
+                    capture::Etape::Attend(_) | capture::Etape::Vise(_)
+                ) {
                     self.annule();
                 }
             }
-            Ev::Verrouillee => self.interrompt(),
             Ev::Systeme(s) => {
                 self.systeme = s;
                 self.habille();
@@ -502,7 +526,7 @@ impl App {
             Ev::Range(id, r) => self.rangee(id, r),
             Ev::Enregistre(p, r) => self.enregistree(p, r),
             Ev::Relue(Relue::Annoter(ms), i) => match i {
-                Some(i) => self.ouvre_editeur(i, None, ms),
+                Some(i) => self.ouvre_capture(i, ms),
                 None => self.erreur(
                     "Impossible d'ouvrir l'éditeur",
                     "L'image n'a pas pu être relue.",
@@ -518,12 +542,13 @@ impl App {
                 ),
             },
             Ev::Ouvre(c) => self.ouvre_fichier(c),
-            Ev::Breezy(r) => self.breezy_lu(r),
+            Ev::Breezy(c, r) => self.breezy_lu(c, r),
             Ev::Rendu(e, i) => self.rendue(e, i),
             Ev::Sous(c) => self.sous(c),
             Ev::Lu(j, r) => self.lu(j, r),
             Ev::Pret(Fen::Editeur, _, c) => self.editeur_pret(c),
-            Ev::Pret(Fen::Historique, _, Some(c)) => self.garde_prete(c),
+            Ev::Pret(_, Pour::Garde(n), c) => self.garde_prete(n, c),
+            Ev::Interrompu => self.interrompu(),
             Ev::Pret(_, p, c) => self.pret_a_glisser(p, c),
             Ev::Glisse(Pour::Editeur { .. }, ok) => self.editeur_glisse(ok),
             Ev::Glisse(p, ok) => self.glissee(p, ok),
@@ -589,12 +614,23 @@ impl App {
             // Le raccourci qui a lancé un film l'arrête.
             Action::Video | Action::Gif if self.film.is_some() => self.arrete(Fen::Film),
             Action::Defilante if self.defile.is_some() => self.arrete(Fen::Defilante),
-            Action::Quitter => {
-                self.solde();
-                self.effets.push(Effet::Quitte);
+            // Des annotations pas encore sorties : l'éditeur demande d'abord.
+            Action::Quitter if self.vues.contains_key(&Fen::Editeur) => {
+                self.quitte_apres = true;
+                self.ferme_editeur();
+                if self.quitte_apres {
+                    self.effets.push(Effet::Devant(Fen::Editeur));
+                }
             }
+            Action::Quitter => self.quitte(),
             a => self.capture(a),
         }
+    }
+
+    /// Sans rien demander : l'installateur attend, ou tout est déjà rangé.
+    pub fn quitte(&mut self) {
+        self.solde();
+        self.effets.push(Effet::Quitte);
     }
 
     /// Avant de quitter : ce qui pouvait encore être rattrapé part pour de bon.

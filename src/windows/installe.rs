@@ -349,7 +349,10 @@ pub fn ouvre(capture: bool) {
     unsafe {
         let _ = AllowSetForegroundWindow(ASFW_ANY);
     }
-    let mut c = std::process::Command::new(places().exe);
+    let p = places();
+    let mut c = std::process::Command::new(&p.exe);
+    // Sinon l'app tient le dossier de l'installateur (Téléchargements, clé USB) toute sa vie.
+    c.current_dir(&p.dossier);
     if capture {
         c.args(["--capturer", "zone"]);
     } else {

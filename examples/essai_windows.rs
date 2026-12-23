@@ -105,6 +105,7 @@ mod essai {
             ("defilante", Banc::defilante),
             ("navigateur", Banc::navigateur),
             ("installe", Banc::installe),
+            ("migration", Banc::migration),
             ("epingle", Banc::epingle),
             ("breezy", Banc::breezy),
             ("pause", Banc::pause),
@@ -464,19 +465,28 @@ mod essai {
                 "PrintScreenKeyForSnippingEnabled",
                 0,
             );
+            // Sur la machine de GitHub, qui ne sert qu'une fois, le vrai réglage aussi.
+            if std::env::var_os("GITHUB_ACTIONS").is_some() {
+                rend_impr_ecran();
+            }
+            let libre = attend(5000, impr_ecran_libre);
             let mire = Mire::new();
             self.lance();
             let grand = self.ecran;
-            touches(&[VK_SNAPSHOT]);
-            let ok = attend(3000, || self.fenetres().contains(&grand));
-            self.verifie(
-                "Impr. écran fige l'écran",
-                ok,
-                format!("{:?}", self.fenetres()),
-            );
-            dors(300);
-            touches(&[VK_ESCAPE]);
-            attend(2000, || self.fenetres().is_empty());
+            if libre {
+                touches(&[VK_SNAPSHOT]);
+                let ok = attend(3000, || self.fenetres().contains(&grand));
+                self.verifie(
+                    "Impr. écran fige l'écran",
+                    ok,
+                    format!("{:?}", self.fenetres()),
+                );
+                dors(300);
+                touches(&[VK_ESCAPE]);
+                attend(2000, || self.fenetres().is_empty());
+            } else {
+                self.dit("Impr. écran non jouée : Windows garde la touche");
+            }
             touches(&[VK_LWIN, VK_SHIFT, VIRTUAL_KEY(b'S' as u16)]);
             let ok = attend(3000, || !self.fenetres().is_empty());
             dors(1200);
@@ -1046,6 +1056,78 @@ mod essai {
             self.exe = app;
         }
 
+        /// Par-dessus la 0.8.5 qui tourne, comme chez quelqu'un qui l'a déjà.
+        fn migration(&mut self) {
+            let Ok(ancienne) = std::env::var("BREEZYSHOT_ANCIENNE") else {
+                return self.dit("aucune ancienne version à remplacer");
+            };
+            let pose = self.essai.join("programmes/BreezyShot/breezyshot.exe");
+            let programme = self.essai.join("telechargement/BreezyShot-essai.exe");
+            for (de, vers) in [
+                (PathBuf::from(ancienne), &pose),
+                (self.exe.clone(), &programme),
+            ] {
+                let _ = std::fs::create_dir_all(vers.parent().unwrap_or(vers));
+                if let Err(e) = std::fs::copy(de, vers) {
+                    return self.verifie("les deux versions en place", false, e);
+                }
+            }
+            let taille = |p: &Path| std::fs::metadata(p).map(|m| m.len()).unwrap_or(0);
+            let neuve = std::mem::replace(&mut self.exe, pose.clone());
+            let mut vieille = self.commande(&["--discret"]).spawn().expect("0.8.5");
+            let pid = vieille.id();
+            let mire = Mire::new();
+            let ok = attend(30_000, || {
+                touches(&[VK_CONTROL, VK_SHIFT, VIRTUAL_KEY(b'1' as u16)]);
+                attend(400, || plein_ecran(pid, &self.ecran))
+            });
+            self.verifie("la 0.8.5 tourne", ok, "");
+            touches(&[VK_ESCAPE]);
+            dors(1500);
+
+            self.exe = programme;
+            let mut i = self.commande(&[]).spawn().expect("installateur");
+            let pid = i.id();
+            attend(6000, || !visibles(pid).is_empty());
+            dors(1300);
+            self.photo("migration");
+            if let Some(r) = visibles(pid).first() {
+                souris(r.x + r.l / 2, r.y + 405);
+                dors(150);
+                clic();
+                souris(r.x + r.l / 2, r.y + 200);
+            }
+            let ok = attend(20_000, || taille(&pose) == taille(&neuve));
+            self.verifie(
+                "la nouvelle a pris sa place",
+                ok,
+                format!("{}", taille(&pose)),
+            );
+            let ok = attend(3000, || matches!(vieille.try_wait(), Ok(Some(_))));
+            self.verifie("la 0.8.5 s'est fermée", ok, "");
+            let _ = vieille.kill();
+            dors(1800);
+            self.photo("migration-finie");
+            touches(&[VK_RETURN]);
+            let ok = attend(8000, || {
+                matches!(i.try_wait(), Ok(Some(_))) && centre().is_some()
+            });
+            self.verifie("la nouvelle prend le relais", ok, "");
+            let _ = i.kill();
+            dors(900);
+            touches(&[VK_CONTROL, VK_SHIFT, VIRTUAL_KEY(b'1' as u16)]);
+            dors(700);
+            self.photo("migration-zone");
+            touches(&[VK_ESCAPE]);
+            dors(400);
+            drop(mire);
+            self.exe = pose;
+            let _ = self.commande(&["--quitter"]).status();
+            let ok = attend(4000, || centre().is_none());
+            self.verifie("--quitter arrête l'app installée", ok, "");
+            self.exe = neuve;
+        }
+
         // -------------------------------------------------------- mesures
 
         fn temps_processeur(&self) -> f64 {
@@ -1366,7 +1448,8 @@ mod essai {
                 let Some(e) = gel::ecrans().into_iter().next() else {
                     continue;
                 };
-                self.dit(format!("échelle demandée {p} % : {e:?}"));
+                let ok = (e.k * 100.0 - p as f32).abs() < 1.0;
+                self.verifie("Windows applique l'échelle", ok, format!("{p} % : {e:?}"));
                 (self.ecran, self.k) = (e.r, e.k);
                 self.tour(&format!("echelle-{p}"));
             }
@@ -1894,6 +1977,33 @@ mod essai {
             e.Anonymous.mi.dwFlags = MOUSEEVENTF_WHEEL;
             e.Anonymous.mi.mouseData = (n * 120) as u32;
             SendInput(&[e], size_of::<INPUT>() as i32);
+        }
+    }
+
+    /// Le même geste que dans Paramètres › Clavier : l'Outil Capture lâche la touche.
+    fn rend_impr_ecran() {
+        registre::ecrit_nombre(
+            r"Control Panel\Keyboard",
+            "PrintScreenKeyForSnippingEnabled",
+            0,
+        );
+        unsafe {
+            let _ = SendMessageTimeoutW(
+                HWND_BROADCAST,
+                WM_SETTINGCHANGE,
+                WPARAM(0),
+                LPARAM(w!("Control Panel\\Keyboard").as_ptr() as isize),
+                SMTO_ABORTIFHUNG,
+                500,
+                None,
+            );
+        }
+    }
+    fn impr_ecran_libre() -> bool {
+        unsafe {
+            let ok = RegisterHotKey(None, 77, HOT_KEY_MODIFIERS(0), VK_SNAPSHOT.0 as u32).is_ok();
+            let _ = UnregisterHotKey(None, 77);
+            ok
         }
     }
 

@@ -292,7 +292,17 @@ impl Fenetre {
                 let d = GetForegroundWindow();
                 let autre = GetWindowThreadProcessId(d, None);
                 let moi = windows::Win32::System::Threading::GetCurrentThreadId();
-                if autre != 0 && autre != moi {
+                // Accrochés à une app figée, nous serions figés avec elle, écran couvert.
+                let repond = SendMessageTimeoutW(
+                    d,
+                    WM_NULL,
+                    WPARAM(0),
+                    LPARAM(0),
+                    SMTO_ABORTIFHUNG,
+                    50,
+                    None,
+                );
+                if autre != 0 && autre != moi && repond.0 != 0 {
                     let _ = windows::Win32::System::Threading::AttachThreadInput(moi, autre, true);
                     let _ = SetForegroundWindow(self.hwnd);
                     let _ = windows::Win32::System::Threading::AttachThreadInput(moi, autre, false);

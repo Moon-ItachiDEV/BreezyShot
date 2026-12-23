@@ -14,12 +14,14 @@ pub struct AOuvrir {
     image: Image,
     doc: Option<Document>,
     ms: i64,
+    /// Le `.breezy` d'où elle vient.
+    fichier: Option<PathBuf>,
 }
 
 const ICI: Pour = Pour::Editeur { ferme: false };
 
 impl App {
-    fn editeur(&mut self) -> Option<&mut Editeur> {
+    pub(super) fn editeur(&mut self) -> Option<&mut Editeur> {
         self.sales.insert(Fen::Editeur);
         match self.vues.get_mut(&Fen::Editeur) {
             Some(Vue::Editeur(v)) => Some(v),
@@ -29,23 +31,39 @@ impl App {
 
     pub(super) fn annote(&mut self, s: Source, ms: i64) {
         match s.prets() {
-            Some(i) => self.ouvre_editeur(i.clone(), None, ms),
+            Some(i) => self.ouvre_capture(i.clone(), ms),
             None => self.effets.push(Effet::Fil(Box::new(move || {
                 Ev::Relue(Relue::Annoter(ms), s.pixels())
             }))),
         }
     }
 
-    pub(super) fn ouvre_editeur(&mut self, image: Image, doc: Option<Document>, ms: i64) {
-        if let Some(v) = self.editeur() {
-            // Un seul éditeur : la capture suivante attend que celle-ci soit rangée.
-            if !v.demande_fermer() {
-                self.a_ouvrir.push_back(AOuvrir { image, doc, ms });
+    pub(super) fn ouvre_capture(&mut self, image: Image, ms: i64) {
+        self.ouvre_editeur(AOuvrir {
+            image,
+            doc: None,
+            ms,
+            fichier: None,
+        });
+    }
+
+    fn ouvre_editeur(&mut self, a: AOuvrir) {
+        // Un seul éditeur : la capture suivante attend que celle-ci soit rangée.
+        if self.vues.contains_key(&Fen::Editeur) {
+            self.a_ouvrir.push_back(a);
+            let n = self.a_ouvrir.len();
+            self.ferme_editeur();
+            if self.a_ouvrir.len() == n {
                 self.effets.push(Effet::Devant(Fen::Editeur));
-                return;
             }
-            self.ferme(Fen::Editeur);
+            return;
         }
+        let AOuvrir {
+            image,
+            doc,
+            ms,
+            fichier,
+        } = a;
         let e = self.ecran_du_pointeur();
         let (dx, dy) = editeur::AUTOUR;
         let l = (image.l as f32 / e.k + dx)
@@ -55,13 +73,18 @@ impl App {
             .max(580.0)
             .min(e.travail.h as f32 / e.k * 0.92);
         let pose = self.pose_cadre("Annoter la capture", (l, h), Some(editeur::MINIMUM));
-        let v = Editeur::new(image, doc, ms, self.outils.clone(), self.pro());
+        let mut v = Editeur::new(image, doc, ms, self.outils.clone(), self.pro());
+        v.fichier = fichier;
         self.ouvre(Fen::Editeur, Vue::Editeur(Box::new(v)), pose);
     }
 
-    /// Demande de fermeture, par la croix ou par Windows.
+    /// Demande de fermeture, par la croix, par Windows ou par la capture suivante.
     pub(super) fn ferme_editeur(&mut self) {
-        if self.editeur().is_some_and(|v| v.demande_fermer()) {
+        let Some(v) = self.editeur() else { return };
+        if v.occupe() {
+            // Ce qui est en train de sortir aboutit d'abord.
+            v.ferme_apres = true;
+        } else if v.demande_fermer() {
             self.ferme(Fen::Editeur);
         }
     }
@@ -69,8 +92,11 @@ impl App {
     pub(super) fn editeur_ferme(&mut self, v: Editeur) {
         self.outils = v.main;
         self.jeton_lecture = None;
+        if std::mem::take(&mut self.quitte_apres) {
+            return self.quitte();
+        }
         if let Some(a) = self.a_ouvrir.pop_front() {
-            self.ouvre_editeur(a.image, a.doc, a.ms);
+            self.ouvre_editeur(a);
         }
     }
 
@@ -80,25 +106,18 @@ impl App {
         let Some(v) = self.editeur() else { return };
         let ms = v.ms;
         match s {
-            Sortie::Copier { ferme } => {
-                v.commence_sortie(Bouton::Copier);
-                self.rend(Export::Copier { ferme });
-            }
-            Sortie::Enregistrer => {
-                v.commence_sortie(Bouton::Enregistrer);
-                self.rend(Export::Enregistrer);
-            }
-            Sortie::Epingler => {
-                v.commence_sortie(Bouton::Epingler);
-                self.rend(Export::Epingler);
-            }
-            Sortie::Glisser => {
-                v.commence_sortie(Bouton::Glisser);
-                self.rend(Export::Glisser);
-            }
+            Sortie::Copier { ferme } => self.rend(Export::Copier { ferme }),
+            Sortie::Enregistrer => self.rend(Export::Enregistrer),
+            Sortie::Epingler => self.rend(Export::Epingler),
+            Sortie::Glisser => self.rend(Export::Glisser),
             Sortie::EnregistrerSous | Sortie::Breezy => {
-                v.commence_sortie(Bouton::Enregistrer);
-                let (dossier, nom) = (self.dossier_images(), self.nom_fichier(ms));
+                // Un `.breezy` se range à côté de lui-même, sous son nom.
+                let place = v.fichier.as_ref().and_then(|c| {
+                    let nom = c.file_stem()?.to_string_lossy().into_owned();
+                    Some((c.parent()?.to_path_buf(), nom))
+                });
+                let (dossier, nom) =
+                    place.unwrap_or_else(|| (self.dossier_images(), self.nom_fichier(ms)));
                 self.effets.push(Effet::EnregistreSous {
                     dossier,
                     nom,
@@ -129,6 +148,8 @@ impl App {
             Some((cmds, l, h)) if !v.h.doc.vierge() => {
                 self.effets.push(Effet::Rendu(e, cmds, l, h));
             }
+            // Jamais la capture nue à la place des annotations.
+            None if !v.h.doc.vierge() && !matches!(e, Export::Lire(_)) => self.rendue(e, None),
             _ => {
                 let i = v.base.clone();
                 self.rendue(e, Some(i));
@@ -141,10 +162,7 @@ impl App {
         let Some(c) = c else {
             return self.fini(Bouton::Enregistrer, false);
         };
-        if !c
-            .extension()
-            .is_some_and(|e| e.eq_ignore_ascii_case("breezy"))
-        {
+        if !est_breezy(&c) {
             return self.rend(Export::Sous(c));
         }
         if !self.pro() {
@@ -163,8 +181,11 @@ impl App {
 
     fn fini(&mut self, b: Bouton, ok: bool) {
         let t = self.temps;
-        if let Some(v) = self.editeur() {
-            v.sortie_faite(b, ok, t);
+        let Some(v) = self.editeur() else { return };
+        v.sortie_faite(b, ok, t);
+        // On a demandé à fermer entre-temps.
+        if std::mem::take(&mut v.ferme_apres) {
+            self.ferme_editeur();
         }
     }
 
@@ -218,14 +239,18 @@ impl App {
 
     /// La copie, l'enregistrement ou le glisser sont faits.
     pub(super) fn editeur_copie(&mut self, ferme: bool, ok: bool) {
-        self.fini(Bouton::Copier, ok);
         if ok && ferme {
             self.ferme(Fen::Editeur);
             self.reussite("Copié dans le presse-papiers");
+        } else {
+            self.fini(Bouton::Copier, ok);
         }
     }
-    pub(super) fn editeur_enregistre(&mut self, ok: bool) {
-        self.fini(Bouton::Enregistrer, ok);
+    pub(super) fn editeur_enregistre(&mut self, c: Option<&PathBuf>) {
+        if let (Some(c), Some(v)) = (c.filter(|c| est_breezy(c)), self.editeur()) {
+            v.fichier = Some(c.clone());
+        }
+        self.fini(Bouton::Enregistrer, c.is_some());
     }
     pub(super) fn editeur_pret(&mut self, c: Option<PathBuf>) {
         match c {
@@ -276,20 +301,37 @@ impl App {
     // ------------------------------------------------------------ fichiers .breezy
 
     pub(super) fn ouvre_fichier(&mut self, c: PathBuf) {
-        self.effets
-            .push(Effet::Fil(Box::new(move || Ev::Breezy(lit_breezy(&c)))));
+        self.effets.push(Effet::Fil(Box::new(move || {
+            let r = lit_breezy(&c);
+            Ev::Breezy(c, r)
+        })));
     }
-    pub(super) fn breezy_lu(&mut self, r: Result<Box<(Image, serde_json::Value)>, &'static str>) {
+    pub(super) fn breezy_lu(
+        &mut self,
+        c: PathBuf,
+        r: Result<Box<(Image, serde_json::Value)>, &'static str>,
+    ) {
+        if !self.pro() {
+            return self.ouvre_reglages(true);
+        }
         match r {
             Ok(b) => {
-                let (i, notes) = *b;
-                let doc = Document::lire(&notes, i.l, i.h);
-                let ms = self.maintenant();
-                self.ouvre_editeur(i, Some(doc), ms);
+                let (image, notes) = *b;
+                self.ouvre_editeur(AOuvrir {
+                    doc: Some(Document::lire(&notes, image.l, image.h)),
+                    image,
+                    ms: self.maintenant(),
+                    fichier: Some(c),
+                });
             }
             Err(e) => self.erreur("Impossible d'ouvrir ce fichier .breezy", e, false),
         }
     }
+}
+
+fn est_breezy(c: &Path) -> bool {
+    c.extension()
+        .is_some_and(|e| e.eq_ignore_ascii_case("breezy"))
 }
 
 fn lit_breezy(c: &Path) -> Result<Box<(Image, serde_json::Value)>, &'static str> {

@@ -8,7 +8,9 @@ use windows::Win32::Foundation::{COLORREF, HWND, POINT, SIZE};
 use windows::Win32::Graphics::Gdi::*;
 use windows::Win32::System::Com::{CoCreateInstance, IDataObject, CLSCTX_INPROC_SERVER};
 use windows::Win32::System::Ole::{DROPEFFECT_COPY, DROPEFFECT_NONE};
+use windows::Win32::UI::Input::KeyboardAndMouse::{GetAsyncKeyState, VK_LBUTTON, VK_RBUTTON};
 use windows::Win32::UI::Shell::*;
+use windows::Win32::UI::WindowsAndMessaging::{GetSystemMetrics, SM_SWAPBUTTON};
 
 /// Bloque jusqu'au dépôt ; vrai si une application a pris le fichier.
 pub fn glisse(h: HWND, f: &[PathBuf], image: Option<&Pixels>) -> bool {
@@ -23,6 +25,14 @@ fn essaie(h: HWND, f: &[PathBuf], image: Option<&Pixels>) -> Res<bool> {
         let d: IDataObject = i.BindToHandler(None, &BHID_DataObject)?;
         if let Some(p) = image {
             let _ = pose_image(&d, p);
+        }
+        // Déjà relâché, le fichier tomberait sur ce qui est là.
+        let b = match GetSystemMetrics(SM_SWAPBUTTON) {
+            0 => VK_LBUTTON,
+            _ => VK_RBUTTON,
+        };
+        if GetAsyncKeyState(b.0 as i32) >= 0 {
+            return Ok(false);
         }
         let e = SHDoDragDrop(Some(h), &d, None, DROPEFFECT_COPY)?;
         Ok(e != DROPEFFECT_NONE)
