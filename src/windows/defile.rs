@@ -153,10 +153,6 @@ fn sous(p: POINT) -> HWND {
 
 impl Page {
     fn new(zone: RectPx, hwnd: Option<isize>) -> Page {
-        let c = zone.centre();
-        let centre = POINT { x: c.0, y: c.1 };
-        let h = sous(centre);
-        let app = app_de(h);
         // La fenêtre choisie d'un clic revient devant : c'est elle que l'on veut.
         if let Some(v) = hwnd.map(|v| HWND(v as *mut _)) {
             unsafe {
@@ -165,6 +161,19 @@ impl Page {
                 }
             }
         }
+        // Nos fenêtres se ferment : la page est la première qui n'est pas à nous.
+        let c = zone.centre();
+        let centre = POINT { x: c.0, y: c.1 };
+        let debut = Instant::now();
+        let (h, app) = loop {
+            let h = sous(centre);
+            let app = app_de(h);
+            let a_nous = h.is_invalid() || app == std::process::id();
+            if !a_nous || debut.elapsed() > Duration::from_millis(1500) {
+                break (h, app);
+            }
+            std::thread::sleep(Duration::from_millis(15));
+        };
         Page {
             zone,
             centre,
@@ -308,7 +317,7 @@ fn tourne(
     let e = ecrans.iter().find(|e| !e.r.inter(&zone).vide())?;
     let mut page = Page::new(zone, hwnd);
     let _molette = Molette::new();
-    // Nos fenêtres viennent de se fermer : la page est de nouveau seule à l'écran.
+    // Le temps que Windows la redessine sans rien devant.
     std::thread::sleep(Duration::from_millis(120));
     let mut vue = Vue::new(zone, e.r);
     if !vue.premiere() {

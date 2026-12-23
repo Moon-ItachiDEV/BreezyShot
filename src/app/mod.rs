@@ -17,6 +17,8 @@ pub use types::*;
 // Joués avec le rendu logiciel, qui n'est compilé que hors de Windows.
 #[cfg(all(test, not(windows)))]
 mod essais;
+#[cfg(all(test, not(windows)))]
+mod essais_fenetres;
 
 use crate::dessin::Toile;
 use crate::geo::{rect_px, RectPx};

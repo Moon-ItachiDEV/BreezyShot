@@ -191,6 +191,8 @@ mod essai {
             let ok = attend(8000, || centre().is_some());
             let ms = t.elapsed().as_secs_f64() * 1000.0;
             self.verifie("démarrage", ok, format!("{ms:.0} ms"));
+            // Les raccourcis se posent juste après.
+            dors(300);
             ms
         }
         fn arrete(&mut self) {
@@ -809,7 +811,13 @@ mod essai {
             self.verifie("l'installateur s'ouvre", ok, format!("{:?}", visibles(pid)));
             dors(1300);
             self.photo("installateur");
-            touches(&[VK_RETURN]);
+            if let Some(r) = visibles(pid).first() {
+                // Le premier clic donne aussi le clavier à la fenêtre.
+                souris(r.x + r.l / 2, r.y + 405);
+                dors(150);
+                clic();
+                souris(r.x + r.l / 2, r.y + 200);
+            }
             dors(350);
             self.photo("installateur-marche");
             let pose = self.essai.join("programmes/BreezyShot/breezyshot.exe");
@@ -835,6 +843,11 @@ mod essai {
             attend(6000, || !visibles(pid).is_empty());
             dors(900);
             let avant = std::fs::metadata(&pose).and_then(|m| m.modified()).ok();
+            if let Some(r) = visibles(pid).iter().find(|r| r.l > 600) {
+                souris(r.x + r.l / 2, r.y + 200);
+                dors(50);
+                clic();
+            }
             touches(&[VK_RETURN]);
             let ok = attend(15_000, || {
                 std::fs::metadata(&pose).and_then(|m| m.modified()).ok() != avant
@@ -848,15 +861,20 @@ mod essai {
             dors(900);
 
             self.exe = pose.clone();
-            let mut i = self
-                .commande(&["--desinstaller"])
-                .spawn()
-                .expect("désinstallation");
+            let lancee = self.commande(&["--desinstaller"]).spawn();
+            let Ok(mut i) = lancee else {
+                self.exe = app;
+                return self.verifie("désinstallation", false, "pas d'exe");
+            };
             let pid = i.id();
             attend(6000, || !visibles(pid).is_empty());
             dors(1200);
             self.photo("desinstallation");
-            touches(&[VK_RETURN]);
+            if let Some(r) = visibles(pid).iter().find(|r| r.l > 600) {
+                souris(r.x + r.l / 2 + 80, r.y + 405);
+                dors(150);
+                clic();
+            }
             let ok = attend(15_000, || !pose.exists());
             dors(1300);
             self.photo("desinstallation-finie");
@@ -908,7 +926,11 @@ mod essai {
                 n += 1;
             }
             let mut l = Vec::new();
-            for _ in 0..12 {
+            // Trois après un vrai repos, les autres à la suite.
+            for n in 0..12 {
+                if n < 3 {
+                    dors(4000);
+                }
                 let t = Instant::now();
                 touches_vite(&[VK_CONTROL, VK_SHIFT, VIRTUAL_KEY(b'1' as u16)]);
                 if attend(3000, || plein_ecran(pid, &self.ecran)) {
@@ -920,6 +942,7 @@ mod essai {
                 attend(3000, || !plein_ecran(pid, &self.ecran));
                 dors(450);
             }
+            println!("MESURE {nom} : {l:.0?} ms");
             l.sort_by(f64::total_cmp);
             let (avant, t) = (
                 famille(pid).iter().map(|p| processeur(*p)).sum::<f64>(),
@@ -943,6 +966,10 @@ mod essai {
             let mut app = app;
             let _ = app.kill();
             dors(500);
+            if let Ok(j) = std::fs::read_to_string(self.essai.join("local/Journal/breezyshot.log"))
+            {
+                println!("{j}");
+            }
             let _ = std::fs::remove_dir_all(&self.essai);
         }
     }

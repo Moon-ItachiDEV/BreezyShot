@@ -5,10 +5,10 @@ use crate::anim::{borne, elan, entree_sortie, mele, Ressort};
 use crate::app::Msg;
 use crate::composants::{Genre, T_CORPS, T_PETIT, T_TITRE};
 use crate::couleur::{Pinceau, BLANC};
-use crate::geo::{pt, rect, Affine, Pt, Rect};
+use crate::geo::{pt, rect, Pt, Rect};
 use crate::icones::Icone;
 use crate::texte::{Famille, Style};
-use crate::ui::{id, Ui};
+use crate::ui::{id, Touche, Ui};
 
 pub const TAILLE: (f32, f32) = (720.0, 480.0);
 
@@ -164,10 +164,15 @@ impl Installateur {
             ui.texte(rect(0.0, y, ui.l, 40.0), t, T_TITRE.centre(), c);
         };
         let milieu = ui.l / 2.0;
+        // Entrée vaut le bouton principal, sauf si le clavier est posé sur un autre.
+        let entree = !ui.m.focus_visible && ui.touche(Touche::Entree);
         let bouton = |ui: &mut Ui, nom: &str, texte: &str, x: f32, l: f32, g: Genre| {
-            ui.bouton(id(nom), rect(x, 378.0, l, 42.0), texte, None, g)
-                .clic
+            let rep = ui.bouton(id(nom), rect(x, 378.0, l, 42.0), texte, None, g);
+            rep.clic || entree && g == Genre::Principal
         };
+        if self.montre != 1 && ui.touche(Touche::Echap) {
+            ui.dire(Msg::Ferme);
+        }
         match (self.montre, self.retire) {
             (0, false) => {
                 titre(ui, "BreezyShot", th.texte);
@@ -337,9 +342,7 @@ impl Envol {
         let l = mele(Installateur::logo().1, 18.0, u);
         let v = 1.0 - borne((p - 0.86) / 0.14);
         ui.t.groupe(v, Rect::autour(c, l * 2.0, l * 2.0));
-        ui.t.pousse(Affine::deplace(0.0, 0.0));
         ui.t.moulinet(c, l, u * std::f32::consts::TAU);
-        ui.t.retire();
         ui.t.fin_groupe();
     }
 }

@@ -16,7 +16,20 @@ pub struct Defile {
 /// Décompte d'un film quand le retardateur est sur « Aucun ».
 const DECOMPTE: u32 = 3;
 const ECART: f32 = 14.0;
-const COTE_MIN: i32 = 120;
+/// Côté le plus court d'une zone filmée ou défilée, en unités logiques.
+const COTE_MIN: f32 = 120.0;
+
+/// Un côté trop court s'allonge autour de son centre, sans sortir de l'écran.
+fn assez_grande(e: &Ecran, r: RectPx) -> RectPx {
+    let min = (COTE_MIN * e.k).round() as i32;
+    let etend = |debut: i32, l: i32, fin: i32| {
+        let n = l.max(min.min(fin));
+        ((debut + (l - n) / 2).clamp(0, fin - n), n)
+    };
+    let (x, l) = etend(r.x, r.l, e.r.l);
+    let (y, h) = etend(r.y, r.h, e.r.h);
+    rect_px(x, y, l, h)
+}
 
 /// Où poser une fenêtre dont `vue` est la partie visible : la première place qui tient.
 fn pose_pres(e: &Ecran, taille: (f32, f32), vue: Rect, places: &[(f32, f32)]) -> Pose {
@@ -90,7 +103,8 @@ impl App {
     /// Zone choisie, en pixels de l'écran.
     pub(super) fn commence_film(&mut self, e: Ecran, r: RectPx, gif: bool) {
         // Le codeur veut des côtés pairs.
-        let r = rect_px(r.x, r.y, (r.l & !1).max(2), (r.h & !1).max(2));
+        let r = assez_grande(&e, r);
+        let r = rect_px(r.x, r.y, r.l & !1, r.h & !1);
         let g = &self.reglages;
         let demande = DemandeFilm {
             gif,
@@ -286,15 +300,7 @@ impl App {
     // ------------------------------------------------------------ défilante
 
     pub(super) fn commence_defile(&mut self, e: Ecran, r: RectPx, hwnd: Option<isize>) {
-        if r.l < COTE_MIN || r.h < COTE_MIN {
-            let texte = "Zone trop petite".into();
-            return self.annonce(Annonce {
-                texte,
-                ton: Ton::Info,
-                couleur: None,
-                suite: None,
-            });
-        }
+        let r = assez_grande(&e, r);
         self.defile = Some(Defile { ecran: e });
         self.ouvre_contour(&e, r);
         let z = App::zone_logique(&e, r);

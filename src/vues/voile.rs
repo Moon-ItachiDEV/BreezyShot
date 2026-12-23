@@ -25,8 +25,8 @@ impl Mode {
     /// En dessous, ce n'est pas une zone : le geste s'efface et on continue.
     fn mini(self) -> i32 {
         match self {
-            Mode::Defilante => 120,
-            Mode::Film => 48,
+            // Agrandies ensuite s'il le faut.
+            Mode::Defilante | Mode::Film => 16,
             _ => 4,
         }
     }

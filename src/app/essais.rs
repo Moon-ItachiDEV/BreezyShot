@@ -18,6 +18,12 @@ pub struct Hote {
     pub ouverts: Vec<String>,
     pub sons: usize,
     pub glisses: Vec<Vec<std::path::PathBuf>>,
+    pub films: Vec<OrdreFilm>,
+    pub defiles: Vec<OrdreDefile>,
+    /// Ce que la lecture du texte trouvera.
+    pub lecture: Lecture,
+    pub sous: Option<std::path::PathBuf>,
+    pub lance: Option<bool>,
     pub echap: bool,
     pub quitte: bool,
     /// Les pixels de l'écran figé arrivent plus tard, comme sur une vraie carte.
@@ -64,6 +70,11 @@ impl Hote {
             ouverts: Vec::new(),
             sons: 0,
             glisses: Vec::new(),
+            films: Vec::new(),
+            defiles: Vec::new(),
+            lecture: Lecture::default(),
+            sous: None,
+            lance: None,
             echap: false,
             quitte: false,
             tarde: None,
@@ -154,6 +165,27 @@ impl Hote {
                 self.app.recoit(Ev::Glisse(p, true));
             }
             Effet::Ouvrir(t) => self.ouverts.push(t),
+            Effet::Film(o) => self.films.push(o),
+            Effet::Defile(o) => self.defiles.push(o),
+            Effet::Lit(j, _) => {
+                let l = self.lecture.clone();
+                self.app.recoit(Ev::Lu(j, Ok(l)));
+            }
+            Effet::Rendu(x, cmds, l, h) => {
+                let i = crate::logiciel::Logiciel::new().peindre(&cmds, l, h, None);
+                self.app.recoit(Ev::Rendu(x, Some(i.partage())));
+            }
+            Effet::EnregistreSous { .. } => self.app.recoit(Ev::Sous(self.sous.clone())),
+            Effet::Raccourcis(_) => self.app.recoit(Ev::Raccourcis(Vec::new())),
+            Effet::ImprEcran(v) => self.app.recoit(Ev::ImprEcran {
+                a_nous: v,
+                voulu: Some(v),
+            }),
+            Effet::Demarrage(v) => self.app.recoit(Ev::Demarrage {
+                oui: v,
+                voulu: Some(v),
+            }),
+            Effet::Lance { capture } => self.lance = Some(capture),
             _ => {}
         }
     }
@@ -227,7 +259,7 @@ impl Hote {
             _ => panic!("aucune image copiée"),
         }
     }
-    fn texte_copie(&self) -> &str {
+    pub fn texte_copie(&self) -> &str {
         match self.copies.last() {
             Some(Contenu::Texte(t)) => t,
             _ => panic!("aucun texte copié"),
@@ -246,8 +278,8 @@ impl Drop for Hote {
     }
 }
 
-const V: Fen = Fen::Voile(0);
-const RIEN: Mods = Mods {
+pub const V: Fen = Fen::Voile(0);
+pub const RIEN: Mods = Mods {
     ctrl: false,
     maj: false,
     alt: false,
