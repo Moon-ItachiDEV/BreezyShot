@@ -1,0 +1,502 @@
+//! Chef d'orchestre : reçoit ce qui arrive, décide, et dit au système quoi faire.
+//! Aucun appel au système ici : `Ev` entre, `Effet` sort, et les fenêtres à redessiner
+//! s'inscrivent dans `sales`. Les essais jouent donc l'app entière sans Windows.
+
+mod capture;
+mod cartes;
+pub mod types;
+pub use types::*;
+
+#[cfg(test)]
+mod essais;
+
+use crate::dessin::Toile;
+use crate::geo::{rect_px, RectPx};
+use crate::modele::action::Action;
+use crate::modele::fichiers::Dossiers;
+use crate::modele::licence::{self, Licence};
+use crate::modele::reglages::{Mouvement, Reglages};
+use crate::modele::temps::{self, Date};
+use crate::texte::Polices;
+use crate::theme::Theme;
+use crate::ui::{Curseur, Entrees, Memoire, Passe, Ui};
+use crate::vues::bandeau::{self, Annonce, Bandeau, Ton};
+use crate::vues::barre::{self, Barre};
+use crate::vues::decompte::{self, Decompte};
+use crate::vues::menu::{self, Menu};
+use crate::vues::vignettes::Vignettes;
+use crate::vues::voile::Voile;
+use cartes::Prise;
+use std::collections::{BTreeMap, BTreeSet, HashMap};
+
+pub enum Vue {
+    Voile(Box<Voile>),
+    Barre(Barre),
+    Menu(Menu),
+    Vignettes(Vignettes),
+    Bandeau(Bandeau),
+    Decompte(Decompte),
+}
+
+impl Vue {
+    fn peindre(&mut self, ui: &mut Ui) {
+        match self {
+            Vue::Voile(v) => v.peindre(ui),
+            Vue::Barre(v) => v.peindre(ui),
+            Vue::Menu(v) => v.peindre(ui),
+            Vue::Vignettes(v) => v.peindre(ui),
+            Vue::Bandeau(v) => v.peindre(ui),
+            Vue::Decompte(v) => v.peindre(ui),
+        }
+    }
+}
+
+pub struct App {
+    pub dossiers: Dossiers,
+    pub reglages: Reglages,
+    pub licence: Option<Licence>,
+    pub systeme: Systeme,
+    pub theme: Theme,
+    pub ecrans: Vec<Ecran>,
+    pub pointeur: (i32, i32),
+    pub temps: f64,
+    pub effets: Vec<Effet>,
+    pub sales: BTreeSet<Fen>,
+    pub vues: BTreeMap<Fen, Vue>,
+    pub poses: BTreeMap<Fen, Pose>,
+    memoires: HashMap<Fen, Memoire>,
+    etape: capture::Etape,
+    prises: BTreeMap<u32, Prise>,
+    jeton: u32,
+    derniere_zone: Option<(Ecran, RectPx)>,
+    format_couleur: crate::vues::voile::Format,
+    couleur_copiee: String,
+    /// Le voile en plein envol, et la carte qui l'attend.
+    vol: Option<(Fen, u32)>,
+    /// Supprimées alors que leurs fichiers s'écrivaient encore.
+    jetees: BTreeSet<u32>,
+}
+
+impl App {
+    pub fn new(dossiers: Dossiers, systeme: Systeme, ecrans: Vec<Ecran>) -> App {
+        let reglages = App::lit_reglages(&dossiers);
+        let licence =
+            std::fs::read_to_string(dossiers.fichier_licence()).ok().and_then(|t| licence::verifie(&t));
+        let mut a = App {
+            dossiers,
+            reglages,
+            licence,
+            systeme,
+            theme: Theme::clair(),
+            ecrans,
+            pointeur: (0, 0),
+            temps: 0.0,
+            effets: Vec::new(),
+            sales: BTreeSet::new(),
+            vues: BTreeMap::new(),
+            poses: BTreeMap::new(),
+            memoires: HashMap::new(),
+            etape: capture::Etape::Libre,
+            prises: BTreeMap::new(),
+            jeton: 0,
+            derniere_zone: None,
+            format_couleur: Default::default(),
+            couleur_copiee: String::new(),
+            vol: None,
+            jetees: BTreeSet::new(),
+        };
+        a.habille();
+        a
+    }
+
+    /// Un fichier illisible est mis de côté, jamais écrasé.
+    fn lit_reglages(d: &Dossiers) -> Reglages {
+        let f = d.fichier_reglages();
+        match std::fs::read(&f) {
+            Ok(o) => Reglages::lire(&o).unwrap_or_else(|| {
+                let _ = std::fs::rename(&f, f.with_extension("json.illisible"));
+                Reglages::default()
+            }),
+            Err(_) => Reglages::default(),
+        }
+    }
+
+    /// Au lancement : les raccourcis se posent.
+    pub fn demarre(&mut self) {
+        self.pose_raccourcis();
+    }
+
+    pub(crate) fn pose_raccourcis(&mut self) {
+        let pro = self.pro();
+        let mut l: Vec<(Action, crate::modele::raccourci::Combi)> = Vec::new();
+        for a in Action::AVEC_RACCOURCI {
+            if a.pro() && !pro {
+                continue;
+            }
+            if let Some(c) = self.reglages.voulus(a).into_iter().find(|c| l.iter().all(|x| x.1 != *c)) {
+                l.push((a, c));
+            }
+        }
+        self.effets.push(Effet::Raccourcis(l));
+        self.effets.push(Effet::WinMajS(self.reglages.win_maj_s.filter(|a| pro || !a.pro())));
+    }
+
+    pub fn pro(&self) -> bool {
+        self.licence.is_some()
+    }
+
+    fn habille(&mut self) {
+        use crate::modele::reglages::Allure;
+        let sombre = match self.reglages.allure {
+            Allure::Systeme => self.systeme.sombre,
+            Allure::Clair => false,
+            Allure::Sombre => true,
+        };
+        let mut t = Theme::de(sombre);
+        if self.systeme.contraste {
+            t = t.contraste();
+        }
+        t.transparence &= self.systeme.transparence;
+        t.anime = match self.reglages.mouvement {
+            Mouvement::Systeme => self.systeme.anime,
+            Mouvement::Normal => true,
+            Mouvement::Reduit => false,
+        };
+        self.theme = t;
+        self.sales.extend(self.vues.keys().copied());
+    }
+
+    fn jeton(&mut self) -> u32 {
+        self.jeton += 1;
+        self.jeton
+    }
+
+    // ------------------------------------------------------------ fenêtres
+
+    pub fn ecran_du_pointeur(&self) -> Ecran {
+        self.ecran_en(self.pointeur)
+    }
+    fn ecran_en(&self, (x, y): (i32, i32)) -> Ecran {
+        self.ecrans
+            .iter()
+            .find(|e| e.r.contient(x, y))
+            .or(self.ecrans.first())
+            .copied()
+            .unwrap_or(Ecran { num: 0, r: rect_px(0, 0, 1920, 1080), travail: rect_px(0, 0, 1920, 1040), k: 1.0 })
+    }
+
+    fn ouvre(&mut self, f: Fen, vue: Vue, pose: Pose) {
+        self.memoires.remove(&f);
+        self.vues.insert(f, vue);
+        self.effets.push(Effet::Ouvre(f, pose.clone()));
+        self.poses.insert(f, pose);
+        self.sales.insert(f);
+    }
+
+    fn place(&mut self, f: Fen, pose: Pose) {
+        if self.poses.get(&f) != Some(&pose) {
+            self.effets.push(Effet::Place(f, pose.clone()));
+            self.poses.insert(f, pose);
+            self.sales.insert(f);
+        }
+    }
+
+    fn ferme(&mut self, f: Fen) {
+        self.memoires.remove(&f);
+        self.sales.remove(&f);
+        self.poses.remove(&f);
+        if self.vues.remove(&f).is_some() {
+            self.effets.push(Effet::Ferme(f));
+        }
+        if matches!(f, Fen::Voile(_)) {
+            self.voile_ferme();
+        }
+    }
+
+    /// Fenêtre flottante centrée en haut de la place libre d'un écran.
+    fn pose_haut(e: &Ecran, (l, h): (f32, f32), haut: f32, genre: Genre) -> Pose {
+        let (l, h) = ((l * e.k).round() as i32, (h * e.k).round() as i32);
+        let x = e.travail.x + (e.travail.l - l) / 2;
+        Pose { r: rect_px(x, e.travail.y + (haut * e.k).round() as i32, l, h), k: e.k, genre, titre: "BreezyShot", min: None }
+    }
+
+    /// Fenêtre ordinaire, au milieu de l'écran du pointeur.
+    #[allow(dead_code)]
+    fn pose_cadre(&self, titre: &'static str, (l, h): (f32, f32), min: Option<(f32, f32)>) -> Pose {
+        let e = self.ecran_du_pointeur();
+        let l = ((l * e.k).round() as i32).min(e.travail.l * 95 / 100);
+        let h = ((h * e.k).round() as i32).min(e.travail.h * 95 / 100);
+        let r = rect_px(e.travail.x + (e.travail.l - l) / 2, e.travail.y + (e.travail.h - h) / 2, l, h);
+        Pose { r, k: e.k, genre: Genre::Cadre, titre, min }
+    }
+
+    /// Une passe sur une fenêtre : elle réagit aux entrées et rend sa liste de dessin.
+    pub fn peindre(&mut self, f: Fen, e: Entrees, polices: &dyn Polices) -> Passe {
+        self.temps = e.temps;
+        self.sales.remove(&f);
+        let (Some(mut vue), Some(pose)) = (self.vues.remove(&f), self.poses.get(&f).cloned()) else {
+            return passe_vide();
+        };
+        let mut m = self.memoires.remove(&f).unwrap_or_default();
+        let taille = (pose.r.l as f32 / pose.k, pose.r.h as f32 / pose.k);
+        let mut ui = Ui::new(e, &mut m, &self.theme, polices, taille, pose.k);
+        vue.peindre(&mut ui);
+        let mut passe = ui.finir();
+        self.memoires.insert(f, m);
+        self.vues.insert(f, vue);
+        for m in std::mem::take(&mut passe.msgs) {
+            self.message(f, m);
+        }
+        if f == Fen::Vignettes {
+            self.oublie_prises();
+        }
+        passe
+    }
+
+    // ------------------------------------------------------------ messages des vues
+
+    fn message(&mut self, f: Fen, m: Msg) {
+        match m {
+            Msg::Finie => self.ferme(f),
+            Msg::Lance(a) => {
+                self.recoit(Ev::Action(a));
+            }
+            Msg::OuvreLicence => {}
+            Msg::Retard(s) => {
+                self.reglages.retard = s;
+                self.garde_reglages();
+            }
+            Msg::Zone(r) => self.zone_choisie(f, r, 0.0),
+            Msg::Cible(c) => self.cible_choisie(f, c),
+            Msg::Couleur(t, c) => self.couleur_choisie(f, t, c),
+            Msg::Annule => self.annule(),
+            Msg::Termine => self.termine(f),
+            Msg::VolFini => self.vol_fini(f),
+            Msg::Carte(id, g) => self.geste_carte(id, g),
+            Msg::CarteFinie(id) => self.carte_supprimee(id),
+            Msg::ChoisitDossier => {
+                let depart = self.dossier_images();
+                self.effets.push(Effet::ChoisitDossier { film: false, depart });
+            }
+            _ => {}
+        }
+    }
+
+    // ------------------------------------------------------------ événements
+
+    pub fn recoit(&mut self, ev: Ev) {
+        match ev {
+            Ev::Action(a) => self.action(a),
+            Ev::Icone { x, y, droit } => {
+                self.pointeur = (x, y);
+                if droit {
+                    self.ouvre_menu();
+                } else {
+                    self.action(Action::Barre);
+                }
+            }
+            Ev::Ecrans(e) => {
+                if self.ecrans != e {
+                    self.ecrans = e;
+                    self.annule();
+                }
+            }
+            Ev::Systeme(s) => {
+                self.systeme = s;
+                self.habille();
+            }
+            Ev::Gele(j, g) => self.gele(j, g),
+            Ev::Pixels(j, e, p) => self.pixels(j, e, p),
+            Ev::GelRate(j) => self.gel_rate(j),
+            Ev::FocusPerdu(f) => self.focus_perdu(f),
+            Ev::FermeDemande(f) => self.ferme(f),
+            Ev::Deplacee(f, r, k) => {
+                if let Some(p) = self.poses.get_mut(&f) {
+                    p.r = r;
+                    p.k = k;
+                    self.sales.insert(f);
+                }
+            }
+            Ev::Fond(f, i) => {
+                let place = match self.vues.get_mut(&f) {
+                    Some(Vue::Barre(v)) => &mut v.fond,
+                    Some(Vue::Menu(v)) => &mut v.fond,
+                    Some(Vue::Bandeau(v)) => &mut v.fond,
+                    _ => return,
+                };
+                *place = Some(i);
+                self.sales.insert(f);
+            }
+            Ev::Echap => self.annule(),
+            Ev::Copie(p, r) => self.copie_faite(p, r),
+            Ev::Range(id, r) => self.rangee(id, r),
+            Ev::Enregistre(p, r) => self.enregistree(p, r),
+            Ev::Pret(_, p, c) => self.pret_a_glisser(p, c),
+            Ev::Glisse(p, ok) => self.glissee(p, ok),
+            Ev::Dossier(film, Some(d)) => {
+                if film {
+                    self.reglages.film_dossier = Some(d);
+                } else {
+                    self.reglages.dossier = Some(d);
+                }
+                self.garde_reglages();
+            }
+            _ => {}
+        }
+    }
+
+    pub fn action(&mut self, a: Action) {
+        if a.pro() && !self.pro() {
+            return;
+        }
+        match a {
+            Action::Barre => self.bascule_barre(),
+            Action::Quitter => self.effets.push(Effet::Quitte),
+            a if a.capture() => self.capture(a),
+            _ => {}
+        }
+    }
+
+    fn focus_perdu(&mut self, f: Fen) {
+        let t = self.temps;
+        match self.vues.get_mut(&f) {
+            Some(Vue::Barre(v)) => v.presence.sort(t),
+            Some(Vue::Menu(v)) => v.presence.sort(t),
+            Some(Vue::Voile(v)) if v.vise() => self.annule(),
+            _ => return,
+        }
+        self.sales.insert(f);
+    }
+
+    // ------------------------------------------------------------ barre, menu, bandeau
+
+    fn bascule_barre(&mut self) {
+        let t = self.temps;
+        if let Some(Vue::Barre(v)) = self.vues.get_mut(&Fen::Barre) {
+            if !v.presence.part() {
+                v.presence.sort(t);
+                self.sales.insert(Fen::Barre);
+                return;
+            }
+        }
+        if !self.etape.libre() {
+            return;
+        }
+        let e = self.ecran_du_pointeur();
+        let pose = App::pose_haut(&e, barre::taille(), 0.0, Genre::Popup);
+        self.ouvre(Fen::Barre, Vue::Barre(Barre::new(self.pro(), self.reglages.retard)), pose);
+        self.effets.push(Effet::Fond(Fen::Barre));
+    }
+
+    pub fn ouvre_menu(&mut self) {
+        let pro = self.pro();
+        let mut lignes: Vec<menu::Ligne> = Vec::new();
+        use Action::*;
+        for groupe in [
+            &[Zone, PleinEcran, Fenetre, DerniereZone, Pipette][..],
+            &[Defilante, Texte, Video, Gif],
+            &[Historique],
+            &[Reglages, Quitter],
+        ] {
+            let l: Vec<_> = groupe.iter().filter(|a| pro || !a.pro()).collect();
+            if l.is_empty() {
+                continue;
+            }
+            if !lignes.is_empty() {
+                lignes.push(None);
+            }
+            for a in l {
+                let r = self.reglages.voulus(*a).first().map(|c| c.affiche()).unwrap_or_default();
+                lignes.push(Some((*a, r)));
+            }
+        }
+        let e = self.ecran_du_pointeur();
+        let (l, h) = menu::taille(&lignes);
+        let m = menu::MARGE * e.k;
+        let (l, h) = ((l * e.k).round(), (h * e.k).round());
+        let (x, y) = (self.pointeur.0 as f32, self.pointeur.1 as f32);
+        let t = e.travail;
+        let bas = y > (t.y + t.h / 2) as f32;
+        let droite = x + (l - 2.0 * m) > t.droite() as f32;
+        let bord = 8.0 * e.k;
+        let px = if droite { x - (l - 2.0 * m) } else { x };
+        let py = if bas { y - (h - 2.0 * m) } else { y };
+        let px = px.min(t.droite() as f32 - (l - 2.0 * m) - bord).max(t.x as f32 + bord);
+        let py = py.min(t.bas() as f32 - (h - 2.0 * m) - bord).max(t.y as f32 + bord);
+        let r = rect_px((px - m) as i32, (py - m) as i32, l as i32, h as i32);
+        let pose = Pose { r, k: e.k, genre: Genre::Popup, titre: "BreezyShot", min: None };
+        self.ouvre(Fen::Menu, Vue::Menu(Menu::new(lignes, (droite, bas))), pose);
+        self.effets.push(Effet::Fond(Fen::Menu));
+    }
+
+    pub fn annonce(&mut self, a: Annonce) {
+        let e = self.ecran_du_pointeur();
+        let pose = App::pose_haut(&e, (bandeau::LARGEUR, bandeau::HAUTEUR), bandeau::HAUT, Genre::Flottant);
+        if let Some(Vue::Bandeau(b)) = self.vues.get_mut(&Fen::Bandeau) {
+            b.remplace(a);
+            self.sales.insert(Fen::Bandeau);
+            if self.poses.get(&Fen::Bandeau) != Some(&pose) {
+                self.place(Fen::Bandeau, pose);
+            }
+        } else {
+            self.ouvre(Fen::Bandeau, Vue::Bandeau(Bandeau::new(a)), pose);
+        }
+        self.effets.push(Effet::Fond(Fen::Bandeau));
+    }
+    pub fn reussite(&mut self, texte: &str) {
+        self.annonce(Annonce { texte: texte.into(), ton: Ton::Succes, couleur: None, suite: None });
+    }
+    pub fn erreur(&mut self, texte: &str, cause: impl Into<String>, dossier: bool) {
+        let cause = cause.into();
+        crate::journal::note(&format!("erreur : {texte} {cause}"));
+        self.annonce(Annonce { texte: texte.into(), ton: Ton::Erreur { cause, dossier }, couleur: None, suite: None });
+    }
+
+    fn ouvre_decompte(&mut self, e: &Ecran, secondes: f32) {
+        let pose = App::pose_haut(e, decompte::TAILLE, 24.0, Genre::Flottant);
+        self.ouvre(Fen::Decompte, Vue::Decompte(Decompte::new(secondes)), pose);
+        self.effets.push(Effet::Echap(true));
+    }
+    fn ferme_decompte(&mut self) {
+        let t = self.temps;
+        if let Some(Vue::Decompte(d)) = self.vues.get_mut(&Fen::Decompte) {
+            d.presence.sort(t);
+            self.sales.insert(Fen::Decompte);
+            self.effets.push(Effet::Echap(false));
+        }
+    }
+
+    // ------------------------------------------------------------ réglages
+
+    pub fn garde_reglages(&mut self) -> bool {
+        self.reglages.assure_une_sortie();
+        let ok = crate::modele::fichiers::remplace(&self.dossiers.fichier_reglages(), &self.reglages.ecrire()).is_ok();
+        self.habille();
+        ok
+    }
+
+    pub fn dossier_images(&self) -> std::path::PathBuf {
+        self.reglages.dossier.clone().unwrap_or_else(|| self.dossiers.images.clone())
+    }
+    fn nom_fichier(&self, ms: i64) -> String {
+        crate::modele::fichiers::nom(&self.reglages.nom, &Date::de_ms(ms))
+    }
+    fn maintenant(&self) -> i64 {
+        temps::maintenant()
+    }
+}
+
+fn passe_vide() -> Passe {
+    Passe {
+        toile: Toile::new(1.0),
+        curseur: Curseur::Fleche,
+        anime: false,
+        reveil: None,
+        msgs: Vec::new(),
+        solides: Vec::new(),
+        saisie_en: None,
+        copie: None,
+        poignees: Vec::new(),
+        actives: Vec::new(),
+    }
+}

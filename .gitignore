@@ -1,12 +1,6 @@
-# Construction
-app/coeur/target/
-app/coeur/gen/
-app/node_modules/
-
-# Résultats des essais lancés en local
-essais-resultats/
-
-# Divers
+/target/
+/apercus/
+/essais-resultats/
 .DS_Store
 Thumbs.db
 *.log
