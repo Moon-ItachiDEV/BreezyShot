@@ -249,6 +249,7 @@ fn pose() -> Result<(), String> {
     }
     inscrit(&p, total);
     ancien_cache();
+    anciens_retraits(&p);
     Ok(())
 }
 
@@ -303,6 +304,20 @@ fn ancien_cache() {
 
 // ---------------------------------------------------------------- retirer
 
+/// Un exe ne peut pas s'effacer lui-même : retiré, il attend dans le dossier temporaire.
+const RETIRE: &str = "BreezyShot-desinstalle-";
+
+fn anciens_retraits(p: &Places) {
+    for d in [&p.temp, &p.secours] {
+        for e in std::fs::read_dir(d).into_iter().flatten().flatten() {
+            let n = e.file_name().to_string_lossy().into_owned();
+            if n.starts_with(RETIRE) && n.ends_with(".exe") {
+                let _ = std::fs::remove_file(e.path());
+            }
+        }
+    }
+}
+
 fn ote() -> Result<(), String> {
     let p = places();
     // Tant que l'exe est là, on sait si le raccourci mène bien à lui.
@@ -310,7 +325,7 @@ fn ote() -> Result<(), String> {
     hote::ferme_l_app(ARRET)?;
     // L'exe part d'abord : s'il résiste, rien d'autre n'a bougé.
     if p.exe.exists() {
-        let nom = format!("BreezyShot-desinstalle-{}.exe", std::process::id());
+        let nom = format!("{RETIRE}{}.exe", std::process::id());
         let _ = std::fs::create_dir_all(&p.temp);
         insiste(|| {
             std::fs::rename(&p.exe, p.temp.join(&nom))

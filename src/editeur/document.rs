@@ -311,6 +311,17 @@ impl Objet {
         }
     }
 
+    /// Trop petit pour se voir : un tracé revenu à son point de départ.
+    pub fn infime(&self, z: f32) -> bool {
+        let mini = (4.0 / z).max(0.8);
+        match &self.corps {
+            Corps::Fleche { a, b, .. } | Corps::Ligne { a, b } => (*b - *a).norme() < mini,
+            Corps::Rectangle { r, .. } | Corps::Ellipse { r, .. } => r.l.max(r.h) < mini,
+            Corps::Masque { r, .. } | Corps::Projecteur { r, .. } => r.l.min(r.h) < mini,
+            _ => false,
+        }
+    }
+
     /// La gomme l'entame là où elle passe ; les autres objets sont entiers.
     pub fn est_encre(&self) -> bool {
         !matches!(
@@ -551,7 +562,7 @@ impl Objet {
                     (*a, *b)
                 };
                 let mut n = if garde { cale(fixe, p) } else { p };
-                let mini = 12.0 / z;
+                let mini = (12.0 / z).max(1.0);
                 if (n - fixe).norme() < mini {
                     let u = (n - fixe).unite();
                     n = fixe
@@ -651,7 +662,7 @@ impl Objet {
         let mut t: Vec<(Chemin, f32)> = Vec::new();
         match &self.corps {
             Corps::Fleche { a, b, c, double } => {
-                if (*b - *a).norme() < 3.0 {
+                if (*b - *a).norme() < 0.5 {
                     return None;
                 }
                 let h = self.pointe();
@@ -659,8 +670,8 @@ impl Objet {
                 let w = e * ech;
                 let l = points_fleche(*a, *b, *c, 28);
                 let total = longueur(&l).max(1.0);
-                let (t0, t1) = (if *double { w * 0.55 } else { w * 0.2 }, w * 0.6);
                 // Le corps s'élargit du départ jusqu'à l'entrée de la pointe.
+                let (t0, t1) = (w * if *double { 0.6 } else { 0.2 }, w * 0.6);
                 let (debut, fin) = (
                     if *double { h * 0.72 / total } else { 0.0 },
                     1.0 - h * 0.72 / total,
@@ -1301,6 +1312,16 @@ mod tests {
             1,
             1.0,
         )
+    }
+
+    #[test]
+    fn une_fleche_reduite_se_voit_encore() {
+        let o = fleche(pt(10.0, 20.0), pt(300.0, 200.0));
+        for z in [0.5, 1.0, 8.0, 16.0] {
+            let mut p = o.clone();
+            p.tire(&o, Poignee::B, pt(10.0, 20.0), z, false);
+            assert!(p.encre(0.0).is_some() && !p.infime(z), "à {z}");
+        }
     }
 
     #[test]

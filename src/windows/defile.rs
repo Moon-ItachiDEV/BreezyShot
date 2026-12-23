@@ -377,6 +377,11 @@ fn conduit(
             },
             false => false,
         };
+        // Ce qui vient de passer devant n'entre pas dans l'image.
+        if page.couverte() {
+            dit(EvDefile::Change);
+            return Ordre::Termine;
+        }
         let s = if bouge {
             a.ajoute(vue.fond.clone())
         } else {

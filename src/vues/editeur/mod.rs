@@ -1542,7 +1542,13 @@ impl Editeur {
                 rendu::mesure_tout(&mut self.h.doc, ui.f);
                 self.edite(i, None, ui);
             }
-            Geste::Trace { .. } => self.h.finit(),
+            Geste::Trace { objet, .. } => {
+                if self.h.doc.objet(objet).is_some_and(|o| o.infime(z)) {
+                    self.h.abandonne();
+                    self.verifie_choix();
+                }
+                self.h.finit();
+            }
             Geste::Libre {
                 objet,
                 points,

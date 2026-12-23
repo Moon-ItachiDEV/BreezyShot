@@ -164,12 +164,9 @@ impl Default for Reglages {
     }
 }
 
-fn chemin(v: &Value) -> Option<Option<PathBuf>> {
-    match v {
-        Value::Null => Some(None),
-        Value::String(t) if !t.trim().is_empty() => Some(Some(PathBuf::from(t))),
-        _ => None,
-    }
+/// Un dossier en entier : un bout de chemin dépendrait de l'endroit d'où l'app se lance.
+fn chemin(v: &Value) -> Option<PathBuf> {
+    v.as_str().map(PathBuf::from).filter(|c| c.is_absolute())
 }
 
 impl Reglages {
@@ -259,10 +256,10 @@ impl Reglages {
         r.film_60 = nombre("film/fluidite", 60, 30) >= 60;
         r.film_son = oui("film/son_systeme", false);
         r.film_clics = oui("film/clics_visibles", false);
-        r.film_dossier = chemin(prend("film/dossier")).flatten();
+        r.film_dossier = chemin(prend("film/dossier"));
         r.gardes = nombre("historique/gardes", 200, 50);
         r.demarrage = oui("demarrer_avec_systeme", false);
-        r.dossier = chemin(prend("dossier_enregistrement")).flatten();
+        r.dossier = chemin(prend("dossier_enregistrement"));
         if let Some(t) = prend("modele_nom").as_str() {
             if !t.trim().is_empty() && t.chars().count() <= NOM_MAX {
                 r.nom = t.to_string();
@@ -374,7 +371,7 @@ mod tests {
         .unwrap();
         assert_eq!(r.allure, Allure::Sombre);
         r.vignette_duree = 20;
-        r.dossier = Some("D:\\Captures".into());
+        r.dossier = Some(std::env::temp_dir());
         let lu = Reglages::lire(&r.ecrire()).unwrap();
         assert_eq!(
             (lu.vignette_duree, lu.allure, lu.dossier.clone()),
@@ -384,6 +381,15 @@ mod tests {
         assert_eq!(lu.brut["vignette"]["rebond"], 3);
         assert_eq!(lu.brut["version"], 14);
         assert_eq!(lu.ecrire(), r.ecrire());
+    }
+
+    #[test]
+    fn un_bout_de_chemin_n_est_pas_un_dossier() {
+        for t in ["Captures", "", " ", "../ici"] {
+            let o = json!({"dossier_enregistrement": t, "film": {"dossier": t}});
+            let r = Reglages::lire(o.to_string().as_bytes()).unwrap();
+            assert_eq!((r.dossier, r.film_dossier), (None, None), "{t:?}");
+        }
     }
 
     #[test]

@@ -93,6 +93,8 @@ impl Epingle {
     fn zoome(&mut self, vers: f32, sous: Option<Pt>, temps: f64) {
         let cote = self.image.l.max(self.image.h) as f32;
         let mini = (56.0 / self.image.l.min(self.image.h).max(1) as f32).clamp(ZOOM.0, 1.0);
+        // Une longue bande s'ouvre plus petite que cela : réduire ne l'agrandit pas.
+        let mini = mini.min(self.zoom);
         let z = vers.clamp(mini, ZOOM.1.min(COTE_MAX / cote).max(1.0));
         let r = self.a(self.vu);
         if let Some(p) = sous {
@@ -266,6 +268,27 @@ impl Epingle {
             }
             Some(g) => ui.dire(Msg::Epingle(g)),
             None => {}
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::pixels::Pixels;
+
+    #[test]
+    fn reduire_n_agrandit_jamais() {
+        for (l, h, zoom) in [(4000, 60, 0.384), (20, 20, 1.0), (9000, 4000, 0.17)] {
+            let i = Pixels::new(l, h).partage();
+            let mut e = Epingle::new(i, (0, 0), zoom);
+            for _ in 0..30 {
+                let avant = e.zoom;
+                e.zoome(avant / 1.1, None, 0.0);
+                assert!(e.zoom <= avant, "{l} x {h}");
+            }
+            e.zoome(1.0, None, 0.0);
+            assert_eq!(e.zoom, 1.0);
         }
     }
 }

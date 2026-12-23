@@ -786,6 +786,58 @@ fn ce_qui_est_masque_ne_se_lit_pas() {
 }
 
 #[test]
+fn un_trace_revenu_a_son_depart_ne_laisse_rien() {
+    let mut h = dans_l_editeur("trace-nul");
+    let (e, c) = (Fen::Editeur, milieu(&h, Fen::Editeur));
+    for o in ['A', 'R', 'E', 'L', 'B'] {
+        h.touche(e, Touche::Car(o), RIEN);
+        h.souris(e, c.0, c.1, false, false, false);
+        h.souris(e, c.0, c.1, true, true, false);
+        h.souris(e, c.0 + 60.0, c.1 + 40.0, false, true, false);
+        assert_eq!(editeur(&h).h.doc.objets.len(), 1, "{o}");
+        h.souris(e, c.0 + 1.0, c.1, false, true, false);
+        h.souris(e, c.0 + 1.0, c.1, false, false, true);
+        assert!(editeur(&h).h.doc.objets.is_empty(), "{o}");
+    }
+    assert!(!editeur(&h).a_perdre());
+}
+
+#[test]
+fn la_couleur_prise_pendant_la_frappe_va_au_texte() {
+    let mut h = dans_l_editeur("texte-couleur");
+    let e = Fen::Editeur;
+    let c = milieu(&h, e);
+    let tape = |h: &mut Hote, t: &str| {
+        h.t += 0.02;
+        h.passe(
+            e,
+            Entrees {
+                saisie: t.into(),
+                ..Default::default()
+            },
+        );
+    };
+    h.touche(e, Touche::Car('T'), RIEN);
+    h.clic(e, c.0, c.1);
+    tape(&mut h, "un");
+    h.attend(0.3);
+    let etage = crate::ui::id(("etage", crate::vues::editeur::Outil::Texte, true));
+    let bleu = (0..12usize)
+        .map(|n| crate::ui::id((crate::ui::id((etage, n)), 5usize)))
+        .find_map(|i| h.app.memoires[&e].place(i))
+        .expect("les couleurs du texte");
+    h.clic(e, bleu.centre().x, bleu.centre().y);
+    tape(&mut h, " deux");
+    h.touche(e, Touche::Entree, RIEN);
+    h.attend(0.1);
+    let l = &editeur(&h).h.doc.objets;
+    assert!(
+        matches!(&l[..], [o] if o.couleur.code() == hex(crate::editeur::document::COULEURS[5].0).code()
+            && matches!(&o.corps, crate::editeur::document::Corps::Texte { texte, .. } if texte == "un deux"))
+    );
+}
+
+#[test]
 fn entree_pose_le_texte_et_echap_l_abandonne() {
     let mut h = dans_l_editeur("saisie");
     let e = Fen::Editeur;
