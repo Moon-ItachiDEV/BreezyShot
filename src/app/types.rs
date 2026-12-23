@@ -1,6 +1,6 @@
 //! Le vocabulaire commun : écrans, fenêtres, messages des vues, événements et effets.
 
-use crate::dessin::Img;
+use crate::dessin::{Cmd, Img};
 use crate::geo::{pt, rect, Pt, Rect, RectPx};
 use crate::modele::action::Action;
 use crate::modele::formats;
@@ -249,6 +249,17 @@ pub enum Contenu {
     Fichiers(Vec<PathBuf>),
 }
 
+/// Où va l'image rendue par l'éditeur.
+#[derive(Clone, Debug, PartialEq)]
+pub enum Export {
+    Copier { ferme: bool },
+    Enregistrer,
+    /// Chemin choisi dans « Enregistrer sous… ».
+    Sous(PathBuf),
+    Epingler,
+    Glisser,
+}
+
 /// Ce qu'une réponse du système concerne.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub enum Pour {
@@ -308,6 +319,9 @@ pub enum Ev {
     Pret(Fen, Pour, Option<PathBuf>),
     Glisse(Pour, bool),
     Dossier(bool, Option<PathBuf>),
+    /// Chemin choisi dans « Enregistrer sous… ».
+    Sous(Option<PathBuf>),
+    Rendu(Export, Option<Image>),
     Lu(u32, Result<Lecture, String>),
     /// Résultat de l'enregistrement des raccourcis : ceux que Windows a refusés.
     Raccourcis(Vec<Action>),
@@ -329,7 +343,8 @@ pub enum Ev {
 /// Ce que l'on fera d'une image relue.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub enum Relue {
-    Annoter,
+    /// Heure de la capture.
+    Annoter(i64),
     Epingler(Option<(i32, i32)>),
 }
 
@@ -418,6 +433,8 @@ pub enum Effet {
     Glisse(Pour, Vec<PathBuf>, Option<Image>),
     ChoisitDossier { film: bool, depart: PathBuf },
     EnregistreSous { dossier: PathBuf, nom: String, format: FormatImage },
+    /// Peint ces commandes dans une image de cette taille.
+    Rendu(Export, Vec<Cmd>, u32, u32),
     Ouvrir(String),
     Montrer(PathBuf),
     Lit(u32, Image),

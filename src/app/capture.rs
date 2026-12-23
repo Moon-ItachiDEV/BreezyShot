@@ -286,4 +286,12 @@ impl App {
     }
 
     pub(super) fn voile_ferme(&mut self) {}
+
+    /// Un texte vient d'être lu : pour l'éditeur, ou pour la zone choisie.
+    pub(super) fn lu(&mut self, jeton: u32, r: Result<Lecture, String>) {
+        let mut r = Some(r);
+        if self.editeur_lu(jeton, &mut r) {
+            return;
+        }
+    }
 }

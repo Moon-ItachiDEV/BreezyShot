@@ -104,6 +104,30 @@ mod banc {
             v.extend(self.passe(t, f).msgs);
             v
         }
+        /// Appuie en `a`, va jusqu'à `b` en passant par des points intermédiaires, relâche.
+        pub fn tire(&mut self, t: (f32, f32), a: Pt, b: Pt, f: &mut dyn FnMut(&mut Ui)) -> Vec<Msg> {
+            self.e.souris = Some(a);
+            let mut v = self.passe(t, f).msgs;
+            self.e.appui = true;
+            self.e.bouton = true;
+            v.extend(self.passe(t, f).msgs);
+            for i in 1..=12 {
+                self.e.souris = Some(a.vers(b, i as f32 / 12.0));
+                v.extend(self.passe(t, f).msgs);
+            }
+            self.e.relache = true;
+            self.e.bouton = false;
+            v.extend(self.passe(t, f).msgs);
+            v
+        }
+        pub fn tape(&mut self, t: (f32, f32), touche: Touche, f: &mut dyn FnMut(&mut Ui)) -> Vec<Msg> {
+            self.e.frappes = vec![Frappe { touche, mods: self.e.mods, repete: false }];
+            self.passe(t, f).msgs
+        }
+        pub fn ecrit(&mut self, t: (f32, f32), s: &str, f: &mut dyn FnMut(&mut Ui)) {
+            self.e.saisie = s.into();
+            self.passe(t, f);
+        }
         pub fn image(&self, p: &Passe, (l, h): (f32, f32), fond: Option<&Pixels>) -> Pixels {
             Logiciel::new().peindre(&p.toile.cmds, (l * self.k).round() as u32, (h * self.k).round() as u32, fond)
         }
@@ -183,7 +207,7 @@ fn main() {
         for sombre in [false, true] {
             for a in [
                 Annonce { texte: "Copié dans le presse-papiers".into(), ton: Ton::Succes, couleur: None, suite: None },
-                Annonce { texte: "#FF7E6B copié".into(), ton: Ton::Succes, couleur: Some(hex(0xFF7E6B)) },
+                Annonce { texte: "#FF7E6B copié".into(), ton: Ton::Succes, couleur: Some(hex(0xFF7E6B)), suite: None },
                 Annonce { texte: "Aucun texte trouvé".into(), ton: Ton::Info, couleur: None, suite: None },
                 Annonce { texte: "Impossible d'enregistrer".into(), ton: Ton::Erreur { cause: "Le dossier Images › BreezyShot est introuvable.".into(), dossier: true }, couleur: None, suite: None },
             ] {
@@ -242,6 +266,165 @@ fn main() {
             v.push(b.image(&p, t, Some(&bu.recadre(z))));
         }
         planche("vignettes", &v, 4);
+    }
+    if veut("editeur") {
+        use breezyshot::editeur::document::*;
+        use breezyshot::vues::editeur::*;
+        let mut v = Vec::new();
+        for cas in 0..6 {
+            let sombre = cas % 2 == 1;
+            let k = 1.5;
+            let t = (1096.0, 760.0);
+            let mut b = Banc::new(sombre);
+            b.k = k;
+            let bu = bureau(1560, 900, 1.0, false);
+            let mut doc = Document::new(bu.l, bu.h);
+            let rouge = hex(0xE5484D);
+            if cas != 5 {
+                doc.ajoute(Objet::new(Corps::Rectangle { r: rect(190.0, 190.0, 480.0, 120.0), plein: false, arrondi: 6.0 }, rouge, 1, 1.0));
+                doc.ajoute(Objet::new(Corps::Fleche { a: pt(900.0, 640.0), b: pt(690.0, 330.0), c: Some(pt(880.0, 400.0)), double: false }, rouge, 2, 1.0));
+                doc.ajoute(Objet::new(Corps::Texte { en: pt(760.0, 650.0), texte: "À vérifier avant vendredi".into(), taille: 34.0, gras: true, style: StyleTexte::Etiquette, boite: (0.0, 0.0) }, rouge, 1, 1.0));
+                doc.ajoute(Objet::new(Corps::Numero { c: pt(190.0, 190.0), rayon: 21.0, ordre: 0.0 }, hex(0x0090FF), 1, 1.0));
+                doc.ajoute(Objet::new(Corps::Numero { c: pt(670.0, 190.0), rayon: 21.0, ordre: 0.0 }, hex(0x0090FF), 1, 1.0));
+                doc.ajoute(Objet::new(Corps::Surligneur(vec![pt(196.0, 382.0), pt(500.0, 384.0)]), hex(0xFFD43B), 1, 1.0));
+                doc.ajoute(Objet::new(Corps::Masque { r: rect(190.0, 560.0, 330.0, 90.0), cache: Cache::Pixels, force: 1, graine: 3 }, rouge, 1, 1.0));
+                doc.ajoute(Objet::new(Corps::Stylo(lisse(&(0..40).map(|i| pt(950.0 + i as f32 * 9.0, 200.0 + (i as f32 * 0.5).sin() * 26.0)).collect::<Vec<_>>())), hex(0x30A46C), 1, 1.0));
+                doc.ajoute(Objet::new(Corps::Texte { en: pt(980.0, 420.0), texte: "Contour".into(), taille: 54.0, gras: true, style: StyleTexte::Contour, boite: (0.0, 0.0) }, hex(0xFFD43B), 1, 1.0));
+                doc.ajoute(Objet::new(Corps::Texte { en: pt(1000.0, 500.0), texte: "Simple".into(), taille: 44.0, gras: true, style: StyleTexte::Simple, boite: (0.0, 0.0) }, BLANC, 1, 1.0));
+            }
+            let mut vue = Editeur::new(bu, Some(doc), 0, Reglages::default(), true);
+            let mut f = |u: &mut Ui| vue.peindre(u);
+            b.joue(t, 0.5, &mut f);
+            let p = match cas {
+                0 => {
+                    b.e.souris = Some(pt(620.0, 300.0));
+                    b.tape(t, Touche::Car('A'), &mut f);
+                    b.joue(t, 0.6, &mut f);
+                    b.clique(t, pt(560.0, 330.0), &mut f);
+                    b.joue(t, 0.6, &mut f)
+                }
+                1 => {
+                    b.tape(t, Touche::Car('F'), &mut f);
+                    b.e.souris = Some(pt(500.0, 730.0));
+                    b.joue(t, 1.2, &mut f)
+                }
+                2 => {
+                    b.tape(t, Touche::Car('T'), &mut f);
+                    b.clique(t, pt(300.0, 420.0), &mut f);
+                    b.ecrit(t, "Bonjour", &mut f);
+                    b.tape(t, Touche::Entree, &mut f);
+                    b.ecrit(t, "à tous", &mut f);
+                    b.joue(t, 0.4, &mut f)
+                }
+                3 => {
+                    b.tape(t, Touche::Car('R'), &mut f);
+                    b.tire(t, pt(700.0, 420.0), pt(860.0, 560.0), &mut f);
+                    b.joue(t, 0.4, &mut f);
+                    b.clique(t, pt(766.0, 667.0), &mut f);
+                    b.joue(t, 0.6, &mut f)
+                }
+                4 => {
+                    b.e.souris = Some(pt(1060.0, 620.0));
+                    b.passe(t, &mut f);
+                    b.e.appui = true;
+                    b.e.bouton = true;
+                    b.passe(t, &mut f);
+                    b.e.souris = Some(pt(840.0, 500.0));
+                    b.joue(t, 0.3, &mut f)
+                }
+                _ => {
+                    b.tape(t, Touche::Car('B'), &mut f);
+                    b.tire(t, pt(100.0, 180.0), pt(300.0, 260.0), &mut f);
+                    b.joue(t, 0.6, &mut f)
+                }
+            };
+            v.push(b.image(&p, t, None).taille(822, 570));
+        }
+        planche("editeur", &v, 2);
+    }
+    if veut("editeur2") {
+        use breezyshot::editeur::document::*;
+        use breezyshot::vues::editeur::*;
+        let mut v = Vec::new();
+        for cas in 0..8 {
+            let sombre = cas % 2 == 1;
+            let t = if cas == 6 { (660.0, 470.0) } else { (980.0, 700.0) };
+            let mut b = Banc::new(sombre);
+            b.k = 1.5;
+            let bu = bureau(1400, 800, 1.0, false);
+            let mut doc = Document::new(bu.l, bu.h);
+            doc.ajoute(Objet::new(Corps::Fleche { a: pt(900.0, 640.0), b: pt(690.0, 330.0), c: None, double: false }, hex(0xE5484D), 1, 1.0));
+            doc.ajoute(Objet::new(Corps::Projecteur { r: rect(180.0, 180.0, 440.0, 180.0), ovale: false }, hex(0xE5484D), 1, 1.0));
+            let mut vue = Editeur::new(bu, Some(doc), 0, Reglages::default(), true);
+            if cas == 5 {
+                vue.lecture = Lecture::commence(0.0);
+                let mots = |y: i32, t: &str| LigneLue { mots: t.split(' ').scan(180, |x, m| { let l = m.chars().count() as i32 * 8; let r = rect_px(*x, y, l, 18); *x += l + 6; Some(Mot { texte: m.into(), r }) }).collect() };
+                vue.lecture.recoit(breezyshot::app::Lecture { lignes: vec![mots(224, "Présents : Claire, Yanis, Sofia, Marc."), mots(254, "Le lot de janvier part comme prévu, le devis est signé."), mots(284, "Marc envoie les photos du chantier avant vendredi.")], codes: vec![] });
+            }
+            let mut f = |u: &mut Ui| vue.peindre(u);
+            b.joue(t, 0.5, &mut f);
+            let p = match cas {
+                0 => {
+                    b.tape(t, Touche::Car('T'), &mut f);
+                    b.joue(t, 0.4, &mut f);
+                    b.clique(t, pt(440.0, 545.0 + 57.0), &mut f);
+                    b.joue(t, 0.2, &mut f);
+                    b.clique(t, pt(380.0, 400.0), &mut f);
+                    b.ecrit(t, "Bonjour", &mut f);
+                    b.tape(t, Touche::Entree, &mut f);
+                    b.ecrit(t, "à toutes et à tous", &mut f);
+                    b.e.mods.maj = true;
+                    for _ in 0..4 {
+                        b.tape(t, Touche::Gauche, &mut f);
+                    }
+                    b.e.mods.maj = false;
+                    b.joue(t, 0.4, &mut f)
+                }
+                1 => {
+                    b.joue(t, 0.4, &mut f);
+                    b.clique(t, pt(588.0, 607.0), &mut f);
+                    b.joue(t, 0.6, &mut f)
+                }
+                2 => {
+                    b.clique(t, pt(751.0, 24.0), &mut f);
+                    b.joue(t, 0.6, &mut f)
+                }
+                3 => {
+                    b.tape(t, Touche::Car('A'), &mut f);
+                    b.tire(t, pt(200.0, 450.0), pt(330.0, 350.0), &mut f);
+                    b.tape(t, Touche::Echap, &mut f);
+                    b.clique(t, pt(980.0 - 23.0, 24.0), &mut f);
+                    vue.demande_fermer();
+                    b.joue(t, 0.5, &mut |u| vue.peindre(u))
+                }
+                4 => {
+                    b.e.souris = Some(pt(60.0, 73.0));
+                    b.passe(t, &mut f);
+                    b.passe(t, &mut f);
+                    b.e.appui = true;
+                    b.e.bouton = true;
+                    b.passe(t, &mut f);
+                    b.e.souris = Some(pt(180.0, 160.0));
+                    b.joue(t, 0.3, &mut f)
+                }
+                5 => {
+                    b.joue(t, 0.8, &mut f);
+                    b.tire(t, pt(262.0, 200.0), pt(420.0, 222.0), &mut f);
+                    b.joue(t, 0.5, &mut f)
+                }
+                6 => b.joue(t, 0.5, &mut f),
+                _ => {
+                    b.tape(t, Touche::Car('G'), &mut f);
+                    b.e.souris = Some(pt(300.0, 210.0));
+                    b.joue(t, 0.4, &mut f);
+                    b.tire(t, pt(480.0, 330.0), pt(560.0, 420.0), &mut f);
+                    b.joue(t, 0.4, &mut f)
+                }
+            };
+            let i = b.image(&p, t, None);
+            v.push(i.taille(i.l / 2, i.h / 2));
+        }
+        planche("editeur2", &v, 2);
     }
     if veut("voile") {
         use breezyshot::modele::reglages::Coin;

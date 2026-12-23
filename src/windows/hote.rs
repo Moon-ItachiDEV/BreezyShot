@@ -443,6 +443,7 @@ impl Hote {
             mods: clavier::mods(),
             espace: clavier::tenue(VK_SPACE),
             actif: w.is_some_and(|w| unsafe { GetForegroundWindow() } == w.hwnd),
+            agrandie: w.is_some_and(|w| unsafe { IsZoomed(w.hwnd) }.as_bool()),
             temps: self.temps(),
             ..Entrees::default()
         }

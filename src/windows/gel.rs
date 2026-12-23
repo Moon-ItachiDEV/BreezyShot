@@ -124,10 +124,11 @@ pub fn fenetres() -> Vec<(isize, RectPx, f32)> {
             }
             let mut p = 0;
             GetWindowThreadProcessId(h, Some(&mut p));
-            if p == std::process::id() && !super::essai() {
+            let style = GetWindowLongW(h, GWL_STYLE) as u32;
+            // De nos fenêtres, seules les ordinaires (éditeur, réglages) se capturent.
+            if p == std::process::id() && style & WS_CAPTION.0 != WS_CAPTION.0 {
                 return None;
             }
-            let style = GetWindowLongW(h, GWL_STYLE) as u32;
             let ex = GetWindowLongW(h, GWL_EXSTYLE) as u32;
             let traversee = WS_EX_LAYERED.0 | WS_EX_TRANSPARENT.0;
             if ex & traversee == traversee || attribut::<u32>(h, DWMWA_CLOAKED).is_some_and(|c| c != 0) {

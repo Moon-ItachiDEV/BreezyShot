@@ -3,7 +3,7 @@
 
 use crate::chemin::{Chemin, Pas};
 use crate::couleur::{Couleur, Pinceau};
-use crate::dessin::{tranches, Cmd, Filtre, Forme, Img, Trait};
+use crate::dessin::{tranches, Cmd, Encre, Filtre, Forme, Img, Trait};
 use crate::geo::{rect, Affine, Rect, RectPx};
 use crate::pixels::Pixels;
 use crate::texte::{Aligne, Famille, Ligne, Mise, Polices, Style};
@@ -72,6 +72,38 @@ fn peinture(p: &Pinceau) -> sk::Paint<'static> {
     q
 }
 
+/// L'encre en masque : ses tracés réunis, moins la gomme, dans la découpe en cours.
+fn masque_encre(e: &Encre, l: u32, h: u32, m: &Affine, dans: Option<&sk::Mask>) -> sk::Mask {
+    let couvre = |v: &[(Chemin, f32)]| {
+        let mut px = sk::Pixmap::new(l, h).expect("taille");
+        let p = sk::Paint { anti_alias: true, ..Default::default() };
+        for (c, large) in v {
+            let Some(ch) = chemin_sk(c) else { continue };
+            if *large > 0.0 {
+                px.stroke_path(&ch, &p, &trait_sk(&Trait::de(*large)), mat(m), None);
+            } else {
+                px.fill_path(&ch, &p, sk::FillRule::Winding, mat(m), None);
+            }
+        }
+        px
+    };
+    let mut k = sk::Mask::new(l, h).expect("masque");
+    for (o, p) in k.data_mut().iter_mut().zip(couvre(&e.traces).data().chunks_exact(4)) {
+        *o = p[3];
+    }
+    if !e.gommes.is_empty() {
+        for (o, p) in k.data_mut().iter_mut().zip(couvre(&e.gommes).data().chunks_exact(4)) {
+            *o = (*o as u32 * (255 - p[3] as u32) / 255) as u8;
+        }
+    }
+    if let Some(d) = dans {
+        for (o, p) in k.data_mut().iter_mut().zip(d.data()) {
+            *o = (*o as u32 * *p as u32 / 255) as u8;
+        }
+    }
+    k
+}
+
 struct Couche {
     px: sk::Pixmap,
     opacite: f32,
@@ -117,6 +149,26 @@ impl Logiciel {
             let masque = masques.last().and_then(|m| m.as_ref());
             match c {
                 Cmd::Matrice(n) => m = *n,
+                Cmd::Remplir(Forme::Encre(e), p) => {
+                    let k = masque_encre(e, l.max(1), h.max(1), &m, masque);
+                    let mut q = peinture(p);
+                    q.shader.transform(mat(&m));
+                    let px = &mut couches.last_mut().expect("couche").px;
+                    let tout = sk::Rect::from_xywh(0.0, 0.0, l.max(1) as f32, h.max(1) as f32).expect("rectangle");
+                    px.fill_rect(tout, &q, sk::Transform::identity(), Some(&k));
+                }
+                Cmd::Surligner(f, c) => {
+                    let e = match f {
+                        Forme::Encre(e) => (**e).clone(),
+                        f => Encre { traces: vec![(f.en_chemin(), 0.0)], gommes: vec![] },
+                    };
+                    let k = masque_encre(&e, l.max(1), h.max(1), &m, masque);
+                    let mut q = peinture(&Pinceau::Uni(*c));
+                    q.blend_mode = sk::BlendMode::Darken;
+                    let px = &mut couches.last_mut().expect("couche").px;
+                    let tout = sk::Rect::from_xywh(0.0, 0.0, l.max(1) as f32, h.max(1) as f32).expect("rectangle");
+                    px.fill_rect(tout, &q, sk::Transform::identity(), Some(&k));
+                }
                 Cmd::Remplir(f, p) => {
                     if let Some(ch) = chemin_sk(&f.en_chemin()) {
                         let px = &mut couches.last_mut().expect("couche").px;

@@ -4,6 +4,7 @@
 
 mod capture;
 mod cartes;
+mod editeur;
 pub mod types;
 pub use types::*;
 
@@ -23,6 +24,7 @@ use crate::ui::{Curseur, Entrees, Memoire, Passe, Ui};
 use crate::vues::bandeau::{self, Annonce, Bandeau, Ton};
 use crate::vues::barre::{self, Barre};
 use crate::vues::decompte::{self, Decompte};
+use crate::vues::editeur::Editeur;
 use crate::vues::menu::{self, Menu};
 use crate::vues::vignettes::Vignettes;
 use crate::vues::voile::Voile;
@@ -36,6 +38,7 @@ pub enum Vue {
     Vignettes(Vignettes),
     Bandeau(Bandeau),
     Decompte(Decompte),
+    Editeur(Box<Editeur>),
 }
 
 impl Vue {
@@ -47,6 +50,7 @@ impl Vue {
             Vue::Vignettes(v) => v.peindre(ui),
             Vue::Bandeau(v) => v.peindre(ui),
             Vue::Decompte(v) => v.peindre(ui),
+            Vue::Editeur(v) => v.peindre(ui),
         }
     }
 }
@@ -75,6 +79,10 @@ pub struct App {
     vol: Option<(Fen, u32)>,
     /// Supprimées alors que leurs fichiers s'écrivaient encore.
     jetees: BTreeSet<u32>,
+    /// Les outils de l'éditeur, tels qu'on les a laissés.
+    outils: crate::vues::editeur::Reglages,
+    a_ouvrir: Option<editeur::AOuvrir>,
+    jeton_lecture: Option<u32>,
 }
 
 impl App {
@@ -104,6 +112,9 @@ impl App {
             couleur_copiee: String::new(),
             vol: None,
             jetees: BTreeSet::new(),
+            outils: Default::default(),
+            a_ouvrir: None,
+            jeton_lecture: None,
         };
         a.habille();
         a
@@ -205,11 +216,20 @@ impl App {
         self.memoires.remove(&f);
         self.sales.remove(&f);
         self.poses.remove(&f);
-        if self.vues.remove(&f).is_some() {
-            self.effets.push(Effet::Ferme(f));
+        let Some(vue) = self.vues.remove(&f) else { return };
+        self.effets.push(Effet::Ferme(f));
+        match vue {
+            Vue::Voile(_) => self.voile_ferme(),
+            Vue::Editeur(v) => self.editeur_ferme(*v),
+            _ => {}
         }
-        if matches!(f, Fen::Voile(_)) {
-            self.voile_ferme();
+    }
+
+    /// La croix, Alt+F4, la barre des tâches.
+    fn ferme_demandee(&mut self, f: Fen) {
+        match f {
+            Fen::Editeur => self.ferme_editeur(),
+            f => self.ferme(f),
         }
     }
 
@@ -221,7 +241,6 @@ impl App {
     }
 
     /// Fenêtre ordinaire, au milieu de l'écran du pointeur.
-    #[allow(dead_code)]
     fn pose_cadre(&self, titre: &'static str, (l, h): (f32, f32), min: Option<(f32, f32)>) -> Pose {
         let e = self.ecran_du_pointeur();
         let l = ((l * e.k).round() as i32).min(e.travail.l * 95 / 100);
@@ -278,6 +297,10 @@ impl App {
                 let depart = self.dossier_images();
                 self.effets.push(Effet::ChoisitDossier { film: false, depart });
             }
+            Msg::Ferme => self.ferme_demandee(f),
+            Msg::Reduit => self.effets.push(Effet::Reduit(f)),
+            Msg::Agrandit => self.effets.push(Effet::Agrandit(f)),
+            Msg::Editeur(s) => self.sortie_editeur(s),
             _ => {}
         }
     }
@@ -309,7 +332,7 @@ impl App {
             Ev::Pixels(j, e, p) => self.pixels(j, e, p),
             Ev::GelRate(j) => self.gel_rate(j),
             Ev::FocusPerdu(f) => self.focus_perdu(f),
-            Ev::FermeDemande(f) => self.ferme(f),
+            Ev::FermeDemande(f) => self.ferme_demandee(f),
             Ev::Deplacee(f, r, k) => {
                 if let Some(p) = self.poses.get_mut(&f) {
                     p.r = r;
@@ -331,7 +354,18 @@ impl App {
             Ev::Copie(p, r) => self.copie_faite(p, r),
             Ev::Range(id, r) => self.rangee(id, r),
             Ev::Enregistre(p, r) => self.enregistree(p, r),
+            Ev::Relue(Relue::Annoter(ms), i) => match i {
+                Some(i) => self.ouvre_editeur(i, None, ms),
+                None => self.erreur("Impossible d'ouvrir l'éditeur", "L'image n'a pas pu être relue.", false),
+            },
+            Ev::Ouvre(c) => self.ouvre_fichier(c),
+            Ev::Breezy(r) => self.breezy_lu(r),
+            Ev::Rendu(e, i) => self.rendue(e, i),
+            Ev::Sous(c) => self.sous(c),
+            Ev::Lu(j, r) => self.lu(j, r),
+            Ev::Pret(Fen::Editeur, _, c) => self.editeur_pret(c),
             Ev::Pret(_, p, c) => self.pret_a_glisser(p, c),
+            Ev::Glisse(Pour::Editeur { .. }, ok) => self.editeur_glisse(ok),
             Ev::Glisse(p, ok) => self.glissee(p, ok),
             Ev::Dossier(film, Some(d)) => {
                 if film {

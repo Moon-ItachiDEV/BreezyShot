@@ -7,6 +7,7 @@ pub mod chemin;
 pub mod composants;
 pub mod couleur;
 pub mod dessin;
+pub mod editeur;
 pub mod geo;
 pub mod icones;
 pub mod journal;

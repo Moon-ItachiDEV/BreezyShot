@@ -88,7 +88,7 @@ impl App {
         }
         self.range(id, source.clone(), ms);
         if self.reglages.editeur {
-            self.annote(id, source);
+            self.annote(source, ms);
         }
     }
 
@@ -180,6 +180,9 @@ impl App {
     }
 
     pub(super) fn copie_faite(&mut self, p: Pour, r: Result<(), String>) {
+        if let Pour::Editeur { ferme } = p {
+            self.editeur_copie(ferme, r.is_ok());
+        }
         if let Err(e) = r {
             if let Pour::Carte(id) = p {
                 if let Some(p) = self.prises.get_mut(&id) {
@@ -203,6 +206,7 @@ impl App {
                 self.annonce(Annonce { texte, ton: Ton::Succes, couleur: Some(c), suite: None });
             }
             Pour::Texte(t) => self.reussite(t),
+            Pour::EditeurTexte => self.reussite("Texte copié"),
             _ => {}
         }
     }
@@ -244,7 +248,8 @@ impl App {
                 self.effets.push(Effet::Montrer(c));
             }
             (Geste::Annoter, Corps::Image(s)) => {
-                self.annote(id, s);
+                let ms = p.ms;
+                self.annote(s, ms);
                 self.avec_carte(id, |c, t| c.part(t));
             }
             (Geste::Epingler, Corps::Image(s)) => {
@@ -281,6 +286,12 @@ impl App {
     }
 
     pub(super) fn enregistree(&mut self, pour: Pour, r: Result<PathBuf, String>) {
+        if let Pour::Editeur { .. } = pour {
+            self.editeur_enregistre(r.is_ok());
+            if r.is_ok() {
+                return;
+            }
+        }
         match (r, pour) {
             (Err(e), _) => self.erreur("Impossible d'enregistrer", e, true),
             (Ok(c), Pour::Carte(id)) => {
@@ -368,7 +379,6 @@ pub fn ecrit(s: &Source, d: &std::path::Path, nom: &str, f: FormatImage) -> Resu
 }
 
 impl App {
-    pub(super) fn annote(&mut self, _id: u32, _s: Source) {}
     pub(super) fn epingle(&mut self, _s: Source, _en: Option<(i32, i32)>) -> bool {
         false
     }

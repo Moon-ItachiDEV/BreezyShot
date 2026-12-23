@@ -55,12 +55,26 @@ impl Img {
     }
 }
 
+/// Encre d'une annotation : la réunion de ses tracés, moins les passages de la gomme.
+/// Largeur 0 : tracé plein ; sinon, un trait rond de cette largeur.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct Encre {
+    pub traces: Vec<(Chemin, f32)>,
+    pub gommes: Vec<(Chemin, f32)>,
+}
+
 #[derive(Clone, Debug)]
 pub enum Forme {
     Rect(Rect),
     Arrondi(Rect, f32),
     Ellipse(Rect),
     Chemin(Arc<Chemin>),
+    Encre(Arc<Encre>),
+}
+impl From<Arc<Encre>> for Forme {
+    fn from(e: Arc<Encre>) -> Forme {
+        Forme::Encre(e)
+    }
 }
 impl From<Rect> for Forme {
     fn from(r: Rect) -> Forme {
@@ -82,6 +96,9 @@ impl Forme {
         match self {
             Forme::Rect(r) | Forme::Arrondi(r, _) | Forme::Ellipse(r) => *r,
             Forme::Chemin(c) => c.cadre(),
+            Forme::Encre(e) => {
+                e.traces.iter().map(|(c, l)| c.cadre().gonfle(l / 2.0 + 0.01)).fold(Rect::default(), |a, b| a.union(&b))
+            }
         }
     }
     pub fn en_chemin(&self) -> Chemin {
@@ -90,6 +107,11 @@ impl Forme {
             Forme::Arrondi(r, k) => Chemin::arrondi(*r, [*k; 4]),
             Forme::Ellipse(r) => Chemin::ellipse(*r),
             Forme::Chemin(c) => (**c).clone(),
+            Forme::Encre(e) => {
+                let mut c = Chemin::new();
+                e.traces.iter().for_each(|t| c.ajoute(&t.0));
+                c
+            }
         }
     }
 }
@@ -129,6 +151,8 @@ pub enum Cmd {
     Matrice(Affine),
     Remplir(Forme, Pinceau),
     Tracer(Forme, Trait, Pinceau),
+    /// Encre de surligneur : ce qui est dessous n'est jamais éclairci, le noir reste noir.
+    Surligner(Forme, Couleur),
     Image { src: Img, de: Option<Rect>, vers: Rect, rayon: f32, opacite: f32, filtre: Filtre },
     /// Neuf tranches : `bloc` pixels de bord gardés tels quels, le milieu étiré.
     Neuf { src: Image, bloc: f32, vers: Rect, k: f32 },
@@ -175,6 +199,9 @@ impl Toile {
         if !p.invisible() {
             self.cmds.push(Cmd::Remplir(f.into(), p));
         }
+    }
+    pub fn surligner(&mut self, f: impl Into<Forme>, c: Couleur) {
+        self.cmds.push(Cmd::Surligner(f.into(), c.opaque()));
     }
     pub fn arrondi(&mut self, r: Rect, rayon: f32, p: impl Into<Pinceau>) {
         let rayon = rayon.min(r.l / 2.0).min(r.h / 2.0).max(0.0);

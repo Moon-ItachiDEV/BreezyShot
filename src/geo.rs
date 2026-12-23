@@ -373,15 +373,11 @@ impl RectPx {
     pub fn en_rect(&self) -> Rect {
         rect(self.x as f32, self.y as f32, self.l as f32, self.h as f32)
     }
+    /// Bords arrondis au pixel ; une valeur démesurée (fichier abîmé) est ramenée à un milliard.
     pub fn de_rect(r: &Rect) -> RectPx {
-        let x = r.x.round() as i32;
-        let y = r.y.round() as i32;
-        rect_px(
-            x,
-            y,
-            r.droite().round() as i32 - x,
-            r.bas().round() as i32 - y,
-        )
+        let px = |v: f32| (v.round() as i32).clamp(-1_000_000_000, 1_000_000_000);
+        let (x, y) = (px(r.x), px(r.y));
+        rect_px(x, y, px(r.droite()) - x, px(r.bas()) - y)
     }
 }
 

@@ -2,9 +2,12 @@
 
 pub mod bandeau;
 pub mod barre;
+pub mod cadre;
 pub mod decompte;
+pub mod editeur;
 pub mod menu;
 pub mod vignettes;
+pub mod volet;
 pub mod voile;
 
 use crate::anim::{borne, entree, sortie, Ressort};

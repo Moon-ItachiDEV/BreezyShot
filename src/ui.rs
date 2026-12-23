@@ -94,6 +94,8 @@ pub struct Entrees {
     /// Barre d'espace tenue.
     pub espace: bool,
     pub actif: bool,
+    /// Fenêtre agrandie à tout l'écran.
+    pub agrandie: bool,
     /// Secondes, horloge continue.
     pub temps: f64,
 }

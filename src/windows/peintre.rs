@@ -6,7 +6,7 @@ use super::gpu::Gpu;
 use super::Res;
 use crate::chemin::{Chemin, Pas};
 use crate::couleur::{Couleur, Pinceau};
-use crate::dessin::{tranches, Cmd, Filtre, Forme, Img, Trait};
+use crate::dessin::{tranches, Cmd, Encre, Filtre, Forme, Img, Trait};
 use crate::geo::{pt, rect, Affine, Pt, Rect};
 use crate::pixels::Pixels;
 use std::collections::HashMap;
@@ -27,6 +27,10 @@ pub struct Peintre {
     encre: ID2D1SolidColorBrush,
     images: HashMap<u64, (ID2D1Bitmap1, u64)>,
     traces: HashMap<usize, (Arc<Chemin>, ID2D1PathGeometry1, u64)>,
+    /// Le contour, et l'épaisseur du trait s'il reste à tracer.
+    encres: HashMap<usize, (Arc<Encre>, ID2D1PathGeometry1, u64, f32)>,
+    /// Déplacement de toute la toile, pour rendre une grande image par morceaux.
+    decal: Affine,
     traits: HashMap<CleTrait, ID2D1StrokeStyle1>,
     tour: u64,
     cote_max: u32,
@@ -75,6 +79,8 @@ impl Peintre {
                 encre,
                 images: HashMap::new(),
                 traces: HashMap::new(),
+                encres: HashMap::new(),
+                decal: Affine::ID,
                 traits: HashMap::new(),
                 tour: 0,
                 cote_max,
@@ -87,6 +93,7 @@ impl Peintre {
         let t = self.tour;
         self.images.retain(|_, v| v.1 + n >= t);
         self.traces.retain(|_, v| v.2 + n >= t);
+        self.encres.retain(|_, v| v.2 + n >= t);
     }
 
     fn image(&mut self, i: &Img) -> Res<ID2D1Bitmap1> {
@@ -176,6 +183,87 @@ impl Peintre {
         Ok(g)
     }
 
+    /// Réunit des tracés (pleins ou au trait) en un seul contour.
+    fn reunit(&mut self, l: &[(Chemin, f32)]) -> Res<Option<ID2D1PathGeometry1>> {
+        const FINESSE: f32 = 0.05;
+        let mut tout: Option<ID2D1PathGeometry1> = None;
+        for (c, large) in l {
+            let mut g = self.construit(c)?;
+            unsafe {
+                if *large > 0.0 {
+                    let s = self.trait_(&Trait::de(*large))?.map(|s| s.cast::<ID2D1StrokeStyle>()).transpose()?;
+                    let e = self.usine.CreatePathGeometry()?;
+                    let sink = e.Open()?;
+                    g.Widen(*large, s.as_ref(), None, FINESSE, &sink)?;
+                    sink.Close()?;
+                    g = e;
+                }
+                tout = Some(match tout {
+                    None => g,
+                    Some(t) => self.combine(&t, &g, D2D1_COMBINE_MODE_UNION, FINESSE)?,
+                });
+            }
+        }
+        Ok(tout)
+    }
+
+    fn combine(
+        &self,
+        a: &ID2D1PathGeometry1,
+        b: &ID2D1PathGeometry1,
+        mode: D2D1_COMBINE_MODE,
+        finesse: f32,
+    ) -> Res<ID2D1PathGeometry1> {
+        unsafe {
+            let r = self.usine.CreatePathGeometry()?;
+            let s = r.Open()?;
+            a.CombineWithGeometry(b, mode, None, finesse, &s)?;
+            s.Close()?;
+            Ok(r)
+        }
+    }
+
+    fn encre(&mut self, e: &Arc<Encre>) -> Res<(ID2D1PathGeometry1, f32)> {
+        let cle = Arc::as_ptr(e) as usize;
+        let t = self.tour;
+        if let Some(g) = self.encres.get_mut(&cle) {
+            g.2 = t;
+            return Ok((g.1.clone(), g.3));
+        }
+        let (g, trait_) = match (&e.traces[..], &e.gommes[..]) {
+            // Un seul tracé intact : la carte graphique l'épaissit elle-même.
+            ([(c, large)], []) => (self.construit(c)?, *large),
+            _ => {
+                let mut g = self.reunit(&e.traces)?.ok_or_else(windows::core::Error::empty)?;
+                if let Some(s) = self.reunit(&e.gommes)? {
+                    g = self.combine(&g, &s, D2D1_COMBINE_MODE_EXCLUDE, 0.05)?;
+                }
+                (g, 0.0)
+            }
+        };
+        if Arc::strong_count(e) > 1 {
+            self.encres.insert(cle, (e.clone(), g.clone(), t, trait_));
+        }
+        Ok((g, trait_))
+    }
+
+    fn remplit_encre(&mut self, e: &Arc<Encre>, p: &Pinceau) -> Res<()> {
+        let (g, trait_) = self.encre(e)?;
+        let s: Option<ID2D1StrokeStyle> = match trait_ {
+            0.0 => None,
+            t => self.trait_(&Trait::de(t))?.map(|s| s.cast()).transpose()?,
+        };
+        let b = self.pinceau(p)?;
+        unsafe {
+            if trait_ > 0.0 {
+                self.dc.DrawGeometry(&g, &b, trait_, s.as_ref());
+            } else {
+                self.dc.FillGeometry(&g, &b, None);
+            }
+        }
+        Ok(())
+    }
+
     fn geometrie(&mut self, f: &Forme) -> Res<ID2D1Geometry> {
         unsafe {
             Ok(match f {
@@ -183,6 +271,10 @@ impl Peintre {
                 Forme::Arrondi(r, k) => self.usine.CreateRoundedRectangleGeometry(&arrondi(r, *k))?.cast()?,
                 Forme::Ellipse(r) => self.usine.CreateEllipseGeometry(&ellipse(r))?.cast()?,
                 Forme::Chemin(c) => self.trace(c)?.cast()?,
+                Forme::Encre(e) => match self.encre(e)? {
+                    (g, 0.0) => g.cast()?,
+                    _ => self.reunit(&e.traces)?.ok_or_else(windows::core::Error::empty)?.cast()?,
+                },
             })
         }
     }
@@ -272,7 +364,8 @@ impl Peintre {
     pub fn peindre(&mut self, cmds: &[Cmd]) -> Res<()> {
         self.tour += 1;
         let mut pile: Vec<Pile> = Vec::new();
-        let mut m = Affine::ID;
+        let mut m = self.decal;
+        unsafe { self.dc.SetTransform(&m3(&m)) };
         let r = self.suite(cmds, &mut pile, &mut m);
         // Quoi qu'il arrive, ce qui a été ouvert se referme.
         while let Some(p) = pile.pop() {
@@ -297,9 +390,23 @@ impl Peintre {
             unsafe {
                 match c {
                     Cmd::Matrice(n) => {
-                        *m = *n;
-                        self.dc.SetTransform(&m3(n));
+                        *m = n.puis(self.decal);
+                        self.dc.SetTransform(&m3(m));
                     }
+                    Cmd::Surligner(f, c) => {
+                        self.dc.SetPrimitiveBlend(D2D1_PRIMITIVE_BLEND_MIN);
+                        let r = match f {
+                            Forme::Encre(e) => self.remplit_encre(e, &Pinceau::Uni(*c)),
+                            f => self.geometrie(f).and_then(|g| {
+                                let b = self.pinceau(&Pinceau::Uni(*c))?;
+                                self.dc.FillGeometry(&g, &b, None);
+                                Ok(())
+                            }),
+                        };
+                        self.dc.SetPrimitiveBlend(D2D1_PRIMITIVE_BLEND_SOURCE_OVER);
+                        r?;
+                    }
+                    Cmd::Remplir(Forme::Encre(e), p) => self.remplit_encre(e, p)?,
                     Cmd::Remplir(f, p) => {
                         let b = self.pinceau(p)?;
                         match f {
@@ -314,6 +421,7 @@ impl Peintre {
                                 let g = self.trace(c)?;
                                 self.dc.FillGeometry(&g, &b, None)
                             }
+                            Forme::Encre(_) => {}
                         }
                     }
                     Cmd::Tracer(f, t, p) => {
@@ -329,6 +437,7 @@ impl Peintre {
                                 let g = self.trace(c)?;
                                 self.dc.DrawGeometry(&g, &b, t.ep, s.as_ref())
                             }
+                            Forme::Encre(_) => {}
                         }
                     }
                     Cmd::Image { src, de, vers, rayon, opacite, filtre } => {
@@ -468,6 +577,33 @@ impl Peintre {
 
     /// Une image hors écran : aperçus d'essai et preuves de rendu.
     pub fn en_pixels(&mut self, cmds: &[Cmd], l: u32, h: u32, fond: Option<&Pixels>) -> Res<Pixels> {
+        let mut o = Pixels::new(l, h);
+        // Par bandes : une image plus haute que ce que la carte accepte passe aussi.
+        const BANDE: u32 = 4096;
+        let (bl, bh) = (l.min(BANDE * 2), h.min(BANDE));
+        let mut y = 0;
+        while y < h {
+            let mut x = 0;
+            while x < l {
+                self.decal = Affine::deplace(-(x as f32), -(y as f32));
+                let r = self.morceau(cmds, (x, y), (bl.min(l - x), bh.min(h - y)), fond, &mut o);
+                self.decal = Affine::ID;
+                r?;
+                x += bl;
+            }
+            y += bh;
+        }
+        Ok(o)
+    }
+
+    fn morceau(
+        &mut self,
+        cmds: &[Cmd],
+        (x, y): (u32, u32),
+        (l, h): (u32, u32),
+        fond: Option<&Pixels>,
+        o: &mut Pixels,
+    ) -> Res<()> {
         unsafe {
             let p = D2D1_BITMAP_PROPERTIES1 {
                 pixelFormat: format_px(),
@@ -483,6 +619,7 @@ impl Peintre {
             self.dc.Clear(Some(&D2D1_COLOR_F::default()));
             if let Some(f) = fond {
                 let i = self.image(&Img::Px(f.clone().partage()))?;
+                self.dc.SetTransform(&m3(&self.decal));
                 self.dc.DrawBitmap(&i, None, 1.0, D2D1_INTERPOLATION_MODE_NEAREST_NEIGHBOR, None, None);
             }
             let r = self.peindre(cmds);
@@ -497,13 +634,13 @@ impl Peintre {
             let lu = self.dc.CreateBitmap(s, None, 0, &q)?;
             lu.CopyFromBitmap(None, &cible, None)?;
             let c = lu.Map(D2D1_MAP_OPTIONS_READ)?;
-            let mut o = Pixels::new(l, h);
-            for y in 0..h as usize {
-                let src = std::slice::from_raw_parts(c.bits.add(y * c.pitch as usize), l as usize * 4);
-                o.o[y * l as usize * 4..][..l as usize * 4].copy_from_slice(src);
+            let pas = o.l as usize * 4;
+            for j in 0..h as usize {
+                let src = std::slice::from_raw_parts(c.bits.add(j * c.pitch as usize), l as usize * 4);
+                o.o[(y as usize + j) * pas + x as usize * 4..][..l as usize * 4].copy_from_slice(src);
             }
             lu.Unmap()?;
-            Ok(o)
+            Ok(())
         }
     }
 }
