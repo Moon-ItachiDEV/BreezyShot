@@ -104,7 +104,8 @@ la dernière a abouti, et demande d'abord si des annotations ne sont sorties nul
 | Mise à jour | Windows | `essai_windows … migration`, l'ancien exe dans `BREEZYSHOT_ANCIENNE` |
 
 `BREEZYSHOT_DOSSIER_ESSAI=<dossier>` déplace réglages, images, journal, registre et programmes dans
-ce dossier : l'app installée n'est pas touchée.
+ce dossier : l'app installée n'est pas touchée. Ses fenêtres s'y laissent photographier, sauf avec
+`BREEZYSHOT_ESSAI_EXCLUES=1`, qui les sort des captures comme chez l'utilisateur.
 
 La CI (`.github/workflows/app.yml`) joue tout cela à chaque envoi. Quand `main` avance, l'exe qui
 vient de passer les essais devient la pré-version `v<version>-essai`.
