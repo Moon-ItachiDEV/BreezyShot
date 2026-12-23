@@ -353,10 +353,9 @@ impl Peintre {
                 })
                 .collect();
             unsafe {
-                Ok(self
-                    .dc
+                self.dc
                     .cast::<ID2D1RenderTarget>()?
-                    .CreateGradientStopCollection(&s, D2D1_GAMMA_2_2, D2D1_EXTEND_MODE_CLAMP)?)
+                    .CreateGradientStopCollection(&s, D2D1_GAMMA_2_2, D2D1_EXTEND_MODE_CLAMP)
             }
         };
         unsafe {

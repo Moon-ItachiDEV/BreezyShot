@@ -18,30 +18,108 @@ env:
   CARGO_TERM_COLOR: never
 
 jobs:
-  windows:
-    name: Windows (essais réels)
-    runs-on: windows-latest
-    timeout-minutes: 40
-    defaults:
-      run:
-        shell: pwsh
+  commun:
+    name: Style et essais communs
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
     steps:
       - uses: actions/checkout@v4
       - uses: dtolnay/rust-toolchain@1.97.0
         with:
           components: rustfmt, clippy
+          targets: x86_64-pc-windows-msvc
       - uses: Swatinem/rust-cache@v2
-      - name: Compiler
-        run: cargo build --profile rapide --bin breezyshot --example essai_windows
+      - run: cargo fmt --check
+      - run: cargo clippy --all-targets -- -D warnings
+      - run: cargo clippy --all-targets --target x86_64-pc-windows-msvc -- -D warnings
+      - run: cargo test --lib
+
+  unites:
+    name: Essais unitaires sous Windows
+    runs-on: windows-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@1.97.0
+      - uses: Swatinem/rust-cache@v2
+      - run: cargo test --lib
+        env:
+          BREEZYSHOT_DOSSIER_ESSAI: ${{ runner.temp }}\unites
+
+  compile:
+    name: Compilation
+    runs-on: windows-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@1.97.0
+      - uses: Swatinem/rust-cache@v2
+      - run: cargo build --profile rapide --bin breezyshot --example essai_windows
+      - uses: actions/upload-artifact@v4
+        with:
+          name: essais
+          path: |
+            target/rapide/breezyshot.exe
+            target/rapide/examples/essai_windows.exe
+          retention-days: 3
+
+  essais:
+    name: Essais réels (${{ matrix.nom }})
+    needs: compile
+    runs-on: windows-latest
+    timeout-minutes: 20
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - nom: fenêtres
+            scenarios: base editeur fenetres
+          - nom: moteurs
+            scenarios: texte video gif defilante
+          - nom: installation
+            scenarios: navigateur installe
+    defaults:
+      run:
+        shell: pwsh
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: essais
+          path: app
       - name: Jouer l'app
         run: |
-          New-Item -ItemType Directory -Force essais-resultats | Out-Null
-          & target/rapide/examples/essai_windows.exe target/rapide/breezyshot.exe essais-resultats
+          New-Item -ItemType Directory -Force resultats | Out-Null
+          $scenarios = '${{ matrix.scenarios }}'.Split(' ')
+          & app/examples/essai_windows.exe app/breezyshot.exe resultats @scenarios
       - name: Images des essais
         if: always()
         run: |
-          foreach ($f in Get-ChildItem essais-resultats -Filter *.jpg | Sort-Object Name) {
+          foreach ($f in Get-ChildItem resultats -Filter *.jpg | Sort-Object Name) {
             "=====IMAGE $($f.Name)"
             [Convert]::ToBase64String([IO.File]::ReadAllBytes($f.FullName), 'InsertLineBreaks')
           }
           "=====FIN"
+
+  mesures:
+    name: Mesures face à la 0.8.5
+    needs: compile
+    runs-on: windows-latest
+    timeout-minutes: 15
+    defaults:
+      run:
+        shell: pwsh
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: essais
+          path: app
+      - name: La même épreuve pour les deux
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release download v0.8.5-essai --repo $env:GITHUB_REPOSITORY --pattern '*.exe' --dir ancienne
+          Get-ChildItem ancienne/*.exe | Rename-Item -NewName breezyshot.exe
+          foreach ($tour in 1..2) {
+            & app/examples/essai_windows.exe --mesure '0.8.5' ancienne/breezyshot.exe
+            & app/examples/essai_windows.exe --mesure 'neuve' app/breezyshot.exe
+          }

@@ -24,7 +24,7 @@ fn donnees(h: HWND) -> NOTIFYICONDATAW {
             let (l, h) = (GetSystemMetrics(SM_CXSMICON), GetSystemMetrics(SM_CYSMICON));
             let i = LoadImageW(
                 Some(m.into()),
-                PCWSTR(1 as *const u16),
+                PCWSTR(std::ptr::without_provenance(1)),
                 IMAGE_ICON,
                 l,
                 h,

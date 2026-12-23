@@ -774,6 +774,21 @@ pub fn pixel(p: &Pixels, x: i32, y: i32) -> u32 {
     p.lire(x, y).map(|c| c.code()).unwrap_or(0)
 }
 
+/// Écrit une image pour la regarder.
+pub fn png(p: &Pixels, chemin: &str) {
+    if let Some(d) = std::path::Path::new(chemin).parent() {
+        let _ = std::fs::create_dir_all(d);
+    }
+    let f = std::fs::File::create(chemin).expect("fichier");
+    let mut e = png::Encoder::new(std::io::BufWriter::new(f), p.l, p.h);
+    e.set_color(png::ColorType::Rgba);
+    e.set_depth(png::BitDepth::Eight);
+    e.set_compression(png::Compression::Fast);
+    e.write_header()
+        .and_then(|mut w| w.write_image_data(&p.rgba()))
+        .expect("png");
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -816,19 +831,4 @@ mod tests {
         assert_eq!(m.octet_en(x, y + 5.0), m.texte.len());
         assert_eq!(m.octet_en(1000.0, 5.0), "été".len());
     }
-}
-
-/// Écrit une image pour la regarder.
-pub fn png(p: &Pixels, chemin: &str) {
-    if let Some(d) = std::path::Path::new(chemin).parent() {
-        let _ = std::fs::create_dir_all(d);
-    }
-    let f = std::fs::File::create(chemin).expect("fichier");
-    let mut e = png::Encoder::new(std::io::BufWriter::new(f), p.l, p.h);
-    e.set_color(png::ColorType::Rgba);
-    e.set_depth(png::BitDepth::Eight);
-    e.set_compression(png::Compression::Fast);
-    e.write_header()
-        .and_then(|mut w| w.write_image_data(&p.rgba()))
-        .expect("png");
 }

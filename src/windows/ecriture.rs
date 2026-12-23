@@ -16,10 +16,13 @@ type Cle = (
     Option<u32>,
 );
 
+/// Famille, corps, graisse, italique, alignement, interligne, une ligne.
+type Format = (Famille, u32, u16, bool, Aligne, u32, bool);
+
 pub struct Ecriture {
     usine: IDWriteFactory,
     points: RefCell<HashMap<u32, IDWriteInlineObject>>,
-    formats: RefCell<HashMap<(Famille, u32, u16, bool, Aligne, u32, bool), IDWriteTextFormat>>,
+    formats: RefCell<HashMap<Format, IDWriteTextFormat>>,
     garde: RefCell<HashMap<Cle, Rc<Mise>>>,
     /// La police variable de Windows 11 est là.
     variable: bool,

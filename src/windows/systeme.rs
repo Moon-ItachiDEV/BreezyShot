@@ -199,3 +199,45 @@ pub fn rend_icones_oubliees() {
         }
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn l_heure_d_ici_suit_le_fuseau() {
+        // Un écart entier de quarts d'heure, à quatorze heures au plus.
+        let ms = 1_790_000_000_123;
+        let e = heure_d_ici(ms) - ms;
+        assert!(e % 900_000 == 0 && e.abs() <= 14 * 3_600_000, "{e}");
+    }
+
+    #[test]
+    fn demarrage_et_impr_ecran_dans_la_racine_d_essai() {
+        if !super::super::essai() {
+            return;
+        }
+        assert!(demarrage(Some(true)) && demarrage(None));
+        // Le gestionnaire des tâches le bloque sans toucher à la valeur.
+        let (run, permis) = (registre::a_nous(LANCEMENT), registre::a_nous(PERMIS));
+        assert!(registre::ecrit_octets(&permis, NOM, &[3, 0, 0, 0]));
+        assert!(!demarrage(None));
+        assert!(demarrage(Some(true)));
+        // Un ancien chemin est remis à jour.
+        registre::ecrit_texte(&run, NOM, "\"C:\\ailleurs.exe\" --discret");
+        assert!(demarrage(None));
+        let v = registre::lit_texte(registre::UTILISATEUR, &run, NOM).unwrap();
+        assert!(v.contains(&*std::env::current_exe().unwrap().to_string_lossy()));
+        assert!(!demarrage(Some(false)) && !demarrage(None));
+
+        let c = registre::a_nous(CLAVIER);
+        registre::ecrit_nombre(&c, OUTIL_CAPTURE, 1);
+        assert!(a_windows());
+        registre::ecrit_nombre(&c, OUTIL_CAPTURE, 0);
+        assert!(!a_windows());
+        rend_impr_ecran();
+        assert!(a_windows());
+        registre::efface_cle(&registre::a_nous("Software"));
+        registre::efface_cle(&c);
+    }
+}

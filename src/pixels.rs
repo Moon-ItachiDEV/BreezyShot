@@ -169,7 +169,7 @@ impl Pixels {
                 for (i, p) in poids.iter().enumerate() {
                     let q = &s[(debut + i) * 4..][..4];
                     for k in 0..4 {
-                        t[k] += q[k] as u32 * *p as u32;
+                        t[k] += q[k] as u32 * p;
                     }
                 }
                 for k in 0..4 {
@@ -185,7 +185,7 @@ impl Pixels {
             for (i, p) in poids.iter().enumerate() {
                 let s = &milieu[(debut + i) * pas..][..pas];
                 for (a, b) in t.iter_mut().zip(s) {
-                    *a += (*b as u32 * *p as u32) >> 8;
+                    *a += (*b as u32 * p) >> 8;
                 }
             }
             for (a, b) in sortie.iter_mut().zip(&t) {

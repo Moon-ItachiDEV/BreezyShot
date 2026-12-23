@@ -341,7 +341,7 @@ fn lache(w: &IMFSinkWriter) {
     unsafe {
         let mut p = std::ptr::null_mut();
         let r = w.GetServiceForStream(
-            MF_SINK_WRITER_MEDIASINK.0 as u32,
+            MF_SINK_WRITER_MEDIASINK.0,
             &GUID::zeroed(),
             &IMFMediaSink::IID,
             &mut p,

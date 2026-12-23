@@ -348,7 +348,7 @@ impl App {
     /// Échap, clic droit, écran débranché : tout s'arrête, rien n'est gardé.
     pub fn annule(&mut self) {
         match std::mem::take(&mut self.etape) {
-            Etape::Libre => return,
+            Etape::Libre => {}
             Etape::Attend(_) => self.ferme_decompte(),
             Etape::Vise(_) | Etape::Lit { .. } => {
                 self.ferme_voiles();

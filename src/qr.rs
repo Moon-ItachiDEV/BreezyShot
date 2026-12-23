@@ -64,3 +64,71 @@ fn lit(p: &Pixels, inverse: bool, k: f32) -> Vec<(String, RectPx)> {
     }
     v
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::couleur::hex;
+
+    const CODE: &str = "\
+#######...##.#....#######
+#.....#.##....#.#.#.....#
+#.###.#.#.##....#.#.###.#
+#.###.#.#.##.####.#.###.#
+#.###.#...#..#..#.#.###.#
+#.....#....####...#.....#
+#######.#.#.#.#.#.#######
+........#..#.............
+#.....#.##.####..##..###.
+##..##.#...#..##.#.#####.
+##....##.####..##.#.##.##
+...#...#..#...##.....#..#
+#.###.###.##...#..##....#
+#..##..##...#.###..#...#.
+#.#..####.#....#######.##
+#....#.#....#.#.####.##.#
+#.#.#.#.....###.#####.#..
+........###...###...#....
+#######.....###.#.#.#...#
+#.....#..###...##...#....
+#.###.#...##...######.###
+#.###.#...#.###..##....##
+#.###.#...#..####....##.#
+#.....#..#..##.######...#
+#######.##.###..#.#..#..#";
+
+    fn dessine(cote: u32, encre: u32, fond: u32) -> Pixels {
+        let mut p = Pixels::uni(620, 480, hex(fond));
+        for (y, l) in CODE.lines().enumerate() {
+            for (x, _) in l.chars().enumerate().filter(|c| c.1 == '#') {
+                let c = Pixels::uni(cote, cote, hex(encre));
+                p.colle(
+                    &c,
+                    200 + x as i32 * cote as i32,
+                    90 + y as i32 * cote as i32,
+                );
+            }
+        }
+        p
+    }
+
+    #[test]
+    fn un_code_se_lit_petit_grand_ou_inverse() {
+        for (cote, encre, fond) in [
+            (2, 0, 0xFFFFFF),
+            (5, 0x202040, 0xF4F4F0),
+            (9, 0xFFFFFF, 0x101418),
+        ] {
+            let v = codes(&dessine(cote, encre, fond));
+            assert_eq!(v.len(), 1, "carreaux de {cote}");
+            assert_eq!(v[0].0, "https://breezyshot.app");
+            let (r, l) = (v[0].1, 25 * cote as i32);
+            let ecart = cote as i32 + 3;
+            assert!(
+                (r.x - 200).abs() < ecart && (r.y - 90).abs() < ecart && (r.l - l).abs() < ecart,
+                "{r:?}"
+            );
+        }
+        assert!(codes(&Pixels::uni(300, 300, hex(0xFFFFFF))).is_empty());
+    }
+}

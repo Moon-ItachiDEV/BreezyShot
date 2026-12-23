@@ -69,7 +69,8 @@ const CLASSE_AIDE: PCWSTR = w!("BreezyShotSouris");
 pub fn inscrit() -> Res<()> {
     unsafe {
         let m = GetModuleHandleW(None)?;
-        let icone = LoadIconW(Some(m.into()), PCWSTR(1 as *const u16)).unwrap_or_default();
+        let icone =
+            LoadIconW(Some(m.into()), PCWSTR(std::ptr::without_provenance(1))).unwrap_or_default();
         for (nom, style) in [
             (CLASSE, CS_DBLCLKS | CS_HREDRAW | CS_VREDRAW),
             (CLASSE_AIDE, CS_DBLCLKS),

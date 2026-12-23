@@ -500,15 +500,9 @@ impl Ui<'_> {
     pub fn caret(&mut self, r: Rect, mouvement: f64) {
         let t = (self.e.temps - mouvement) as f32;
         let phase = t.rem_euclid(1.06);
-        let a = if t < 0.5 || !self.th.anime {
-            1.0
-        } else if phase < 0.53 {
-            1.0
-        } else {
-            0.0
-        };
+        let visible = t < 0.5 || !self.th.anime || phase < 0.53;
         self.reveille_dans(0.53 - phase.rem_euclid(0.53) + 0.005);
-        let c = self.th.accent.alpha(a);
+        let c = self.th.accent.alpha(if visible { 1.0 } else { 0.0 });
         self.t.arrondi(r, r.l / 2.0, c);
         self.saisie_en = Some(self.t.matrice().applique_rect(&r));
     }

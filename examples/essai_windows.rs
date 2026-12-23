@@ -1,5 +1,6 @@
 //! Joue l'app sur un vrai Windows : vraies touches, vraie souris, vraies captures.
 //! `essai_windows <exe> <dossier des résultats> [scénario…]`
+//! `essai_windows --mesure <nom> <exe>` : lancement, mémoire et vitesse, pour comparer.
 
 #[cfg(not(windows))]
 fn main() {}
@@ -50,43 +51,60 @@ mod essai {
             let _ = SetProcessDpiAwarenessContext(DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2);
         }
         let a: Vec<String> = std::env::args().skip(1).collect();
-        let exe = std::fs::canonicalize(&a[0]).expect("exe");
-        let dossier = PathBuf::from(&a[1]);
+        let mesure = a[0] == "--mesure";
+        let exe = std::fs::canonicalize(&a[if mesure { 2 } else { 0 }]).expect("exe");
+        let dossier = PathBuf::from(if mesure { "." } else { &a[1] });
         let _ = std::fs::create_dir_all(&dossier);
-        let essai = std::env::temp_dir().join(format!("breezy-essai-{}", std::process::id()));
-        let _ = std::fs::create_dir_all(&essai);
-        let ecran = gel::ecrans()
-            .first()
-            .map(|e| e.r)
-            .unwrap_or(rect_px(0, 0, 1024, 768));
         let mut b = Banc {
             exe,
             dossier,
-            essai,
+            essai: PathBuf::new(),
             app: None,
             n: 0,
             rapport: vec![],
             echecs: 0,
-            ecran,
+            ecran: gel::ecrans()
+                .first()
+                .map(|e| e.r)
+                .unwrap_or(rect_px(0, 0, 1024, 768)),
         };
+        if mesure {
+            b.mesure(&a[1]);
+            return;
+        }
         for e in gel::ecrans() {
             b.dit(format!("écran {e:?}"));
         }
-        let veut = |n: &str| a.len() < 3 || a[2..].iter().any(|x| x == n);
-        if veut("base") {
-            b.base();
+        type Scenario = (&'static str, fn(&mut Banc));
+        const TOUS: &[Scenario] = &[
+            ("base", Banc::base),
+            ("editeur", Banc::editeur),
+            ("fenetres", Banc::fenetres_ordinaires),
+            ("texte", Banc::texte),
+            ("video", Banc::video),
+            ("gif", Banc::gif),
+            ("defilante", Banc::defilante),
+            ("navigateur", Banc::navigateur),
+            ("installe", Banc::installe),
+        ];
+        for (nom, f) in TOUS {
+            if a.len() > 2 && !a[2..].iter().any(|x| x == nom) {
+                continue;
+            }
+            b.dit(format!("--- {nom}"));
+            b.prepare(nom);
+            let r = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| f(&mut b)));
+            if r.is_err() {
+                b.verifie(nom, false, "arrêté net");
+            }
+            b.arrete();
+            let journal = std::fs::read_to_string(b.essai.join("local/Journal/breezyshot.log"))
+                .unwrap_or_default();
+            b.dit(journal);
+            dors(300);
+            let _ = std::fs::remove_dir_all(&b.essai);
         }
-        b.arrete();
-        let r = b.rapport.join("\n");
-        println!("{r}");
-        let journal = std::fs::read_to_string(b.essai.join("local/Journal/breezyshot.log"))
-            .unwrap_or_default();
-        println!("--- journal\n{journal}");
-        let _ = std::fs::write(
-            b.dossier.join("rapport.txt"),
-            format!("{r}\n--- journal\n{journal}"),
-        );
-        let _ = std::fs::remove_dir_all(&b.essai);
+        let _ = std::fs::write(b.dossier.join("rapport.txt"), b.rapport.join("\n"));
         println!("{} échec(s)", b.echecs);
         std::process::exit(if b.echecs > 0 { 1 } else { 0 });
     }
@@ -117,6 +135,50 @@ mod essai {
             if let Some(o) = formats::jpg(p, 88) {
                 let _ = std::fs::write(self.dossier.join(format!("{:02}-{nom}.jpg", self.n)), o);
             }
+        }
+        /// Un dossier neuf : réglages connus, licence d'essai.
+        fn prepare(&mut self, nom: &str) {
+            self.essai = std::env::temp_dir().join(format!("breezy-{nom}-{}", std::process::id()));
+            let d = self.essai.join("reglages");
+            let _ = std::fs::create_dir_all(&d);
+            // Un serveur coupe les animations : ici on veut les voir.
+            let _ = std::fs::write(
+                d.join("reglages.json"),
+                r#"{"version":9,"animations":"normales"}"#,
+            );
+            let _ = std::fs::write(
+                d.join("licence.txt"),
+                include_str!("../essais/licence-essai.txt"),
+            );
+        }
+        fn regle(&self, json: &str) {
+            let _ = std::fs::write(self.essai.join("reglages/reglages.json"), json);
+        }
+        fn fait(&self, action: &str) {
+            let _ = self.commande(&["--capturer", action]).status();
+        }
+        /// Trace une zone, d'un coin à l'autre.
+        fn zone(&self, r: RectPx) {
+            dors(450);
+            souris(r.x, r.y);
+            dors(60);
+            bouton(true);
+            for i in 1..=8 {
+                dors(14);
+                souris(r.x + (r.l - 1) * i / 8, r.y + (r.h - 1) * i / 8);
+            }
+            dors(60);
+            bouton(false);
+        }
+        fn fichiers(&self, ext: &str) -> Vec<PathBuf> {
+            std::fs::read_dir(self.essai.join("images"))
+                .map(|l| {
+                    l.flatten()
+                        .map(|e| e.path())
+                        .filter(|p| p.extension().is_some_and(|e| e == ext))
+                        .collect()
+                })
+                .unwrap_or_default()
         }
         fn commande(&self, args: &[&str]) -> Command {
             let mut c = Command::new(&self.exe);
@@ -321,6 +383,940 @@ mod essai {
             ));
             drop(mire);
         }
+
+        // -------------------------------------------------------- éditeur
+
+        fn editeur(&mut self) {
+            self.regle(r#"{"version":9,"animations":"normales","editeur_apres_capture":true,"enregistrer_apres_capture":true}"#);
+            let mire = Mire::new();
+            self.lance();
+            touches(&[VK_CONTROL, VK_SHIFT, VIRTUAL_KEY(b'2' as u16)]);
+            let ok = attend(4000, || grande(&self.fenetres()).is_some());
+            self.verifie("l'éditeur s'ouvre", ok, format!("{:?}", self.fenetres()));
+            dors(700);
+            self.photo("editeur");
+            let Some(r) = grande(&self.fenetres()) else {
+                return;
+            };
+            let c = r.centre();
+            // Une flèche, un rectangle, un texte, un flou.
+            let trace = |de: (i32, i32), a: (i32, i32)| {
+                souris(c.0 + de.0, c.1 + de.1);
+                dors(40);
+                bouton(true);
+                for i in 1..=8 {
+                    dors(12);
+                    souris(
+                        c.0 + de.0 + (a.0 - de.0) * i / 8,
+                        c.1 + de.1 + (a.1 - de.1) * i / 8,
+                    );
+                }
+                dors(40);
+                bouton(false);
+                dors(120);
+            };
+            frappe('A');
+            trace((-200, -60), (-60, 40));
+            frappe('R');
+            trace((20, -80), (170, 10));
+            frappe('B');
+            trace((-160, 60), (40, 100));
+            frappe('T');
+            souris(c.0 + 60, c.1 + 60);
+            clic();
+            dors(200);
+            ecrit("Voilà l'été !");
+            dors(500);
+            self.photo("editeur-annote");
+            touches(&[VK_CONTROL, VK_RETURN]);
+            dors(200);
+            let avant = sequence();
+            touches(&[VK_CONTROL, VIRTUAL_KEY(b'C' as u16)]);
+            let ok = attend(4000, || {
+                sequence() != avant && presse_papiers("PNG").is_some()
+            });
+            let i = presse_papiers("PNG").and_then(|o| formats::lire_png(&o));
+            self.verifie(
+                "Ctrl+C copie l'image annotée",
+                ok && i
+                    .as_ref()
+                    .is_some_and(|i| (i.l as i32, i.h as i32) == (self.ecran.l, self.ecran.h)),
+                format!("{:?}", i.as_ref().map(|i| (i.l, i.h))),
+            );
+            if let Some(i) = i {
+                self.n += 1;
+                self.garde("editeur-copie", &i);
+            }
+            dors(900);
+            self.photo("editeur-apres-copie");
+            let n = self.fichiers("png").len();
+            touches(&[VK_CONTROL, VIRTUAL_KEY(b'S' as u16)]);
+            let ok = attend(4000, || self.fichiers("png").len() > n);
+            self.verifie(
+                "Ctrl+S enregistre",
+                ok,
+                format!("{:?}", self.fichiers("png")),
+            );
+            dors(800);
+            self.photo("editeur-enregistre");
+            if let Some(r) = grande(&self.fenetres()) {
+                // Le bouton Fermer, en haut à droite.
+                souris(r.droite() - 30, r.y + 22);
+                dors(150);
+                clic();
+            }
+            dors(900);
+            self.photo("editeur-ferme");
+            drop(mire);
+        }
+
+        // -------------------------------------------------------- réglages, menu, historique
+
+        fn fenetres_ordinaires(&mut self) {
+            let mire = Mire::new();
+            self.lance();
+            for i in 0..3 {
+                touches(&[VK_CONTROL, VK_SHIFT, VIRTUAL_KEY(b'1' as u16)]);
+                self.zone(rect_px(240 + 60 * i, 230, 260 + 40 * i, 150 + 30 * i));
+                dors(900);
+            }
+            // Le menu de l'icône, au pointeur.
+            unsafe {
+                let p = WPARAM(((700usize) << 16) | 960);
+                if let Some(h) = centre() {
+                    let _ = AllowSetForegroundWindow(ASFW_ANY);
+                    let _ = PostMessageW(Some(h), WM_APP + 3, p, LPARAM(WM_CONTEXTMENU as isize));
+                }
+            }
+            dors(700);
+            self.photo("menu");
+            touches(&[VK_ESCAPE]);
+            dors(500);
+
+            self.fait("reglages");
+            let ok = attend(3000, || grande(&self.fenetres()).is_some());
+            self.verifie(
+                "les réglages s'ouvrent",
+                ok,
+                format!("{:?}", self.fenetres()),
+            );
+            dors(700);
+            self.photo("reglages");
+            if let Some(r) = grande(&self.fenetres()) {
+                for (i, nom) in [
+                    "apres",
+                    "enregistrement",
+                    "historique",
+                    "raccourcis",
+                    "general",
+                ]
+                .iter()
+                .enumerate()
+                {
+                    souris(r.x + 90, r.y + 80 + 38 * (i as i32 + 1));
+                    dors(80);
+                    clic();
+                    dors(450);
+                    self.photo(&format!("reglages-{nom}"));
+                }
+                // Tirer la fenêtre par un vide de sa barre de titre.
+                souris(r.x + r.l / 2, r.y + 14);
+                dors(50);
+                bouton(true);
+                for i in 1..=6 {
+                    dors(20);
+                    souris(r.x + r.l / 2 - 10 * i, r.y + 14 + 6 * i);
+                }
+                bouton(false);
+                dors(300);
+                let q = grande(&self.fenetres());
+                self.verifie(
+                    "la barre de titre déplace la fenêtre",
+                    q.is_some_and(|q| q.x != r.x && q.l == r.l && q.h == r.h),
+                    format!("{r:?} puis {q:?}"),
+                );
+                self.photo("reglages-deplaces");
+            }
+            touches(&[VK_ESCAPE]);
+            dors(700);
+
+            self.fait("historique");
+            let ok = attend(3000, || grande(&self.fenetres()).is_some());
+            self.verifie("l'historique s'ouvre", ok, "");
+            dors(900);
+            self.photo("historique");
+            if let Some(r) = grande(&self.fenetres()) {
+                souris(r.x + 120, r.y + 160);
+                dors(600);
+                self.photo("historique-survol");
+            }
+            touches(&[VK_ESCAPE]);
+            dors(700);
+            let f = self.fenetres();
+            self.verifie("Échap ferme tout", grande(&f).is_none(), format!("{f:?}"));
+            drop(mire);
+        }
+
+        // -------------------------------------------------------- texte
+
+        fn texte(&mut self) {
+            let mire = Mire::new();
+            self.lance();
+            self.fait("texte");
+            let avant = sequence();
+            dors(200);
+            self.zone(rect_px(mire.r.x + 25, mire.r.y + 205, 420, 110));
+            dors(450);
+            self.photo("texte-lu");
+            let ok = attend(8000, || sequence() != avant && texte().is_some());
+            let t = texte().unwrap_or_default();
+            self.verifie(
+                "le texte est lu",
+                ok && t.contains("12 480") && t.contains("vendredi"),
+                format!("{t:?}"),
+            );
+            dors(500);
+            self.photo("texte-copie");
+            drop(mire);
+        }
+
+        // -------------------------------------------------------- films
+
+        fn film(&mut self, action: &str, ext: &str, touche_: u8) -> Option<PathBuf> {
+            let page = Page::new(rect_px(200, 160, 560, 460), 3000);
+            self.lance();
+            self.fait(action);
+            self.zone(rect_px(220, 230, 401, 301));
+            dors(900);
+            self.photo(&format!("{action}-decompte"));
+            anime(&page, 3200);
+            self.photo(&format!("{action}-tourne"));
+            let (avant, t) = (self.temps_processeur(), Instant::now());
+            anime(&page, 2500);
+            let usage = (self.temps_processeur() - avant) / t.elapsed().as_secs_f64() * 100.0;
+            self.dit(format!(
+                "processeur pendant le film : {usage:.0} % d'un cœur"
+            ));
+            touches(&[VK_CONTROL, VK_SHIFT, VIRTUAL_KEY(touche_ as u16)]);
+            let ok = attend(9000, || !self.fichiers(ext).is_empty());
+            self.verifie(
+                "le film est enregistré",
+                ok,
+                format!("{:?}", self.fichiers(ext)),
+            );
+            dors(900);
+            self.photo(&format!("{action}-vignette"));
+            let reste = self.fichiers("partiel");
+            self.verifie(
+                "rien d'inachevé ne reste",
+                reste.is_empty(),
+                format!("{reste:?}"),
+            );
+            self.fichiers(ext).first().cloned()
+        }
+
+        fn video(&mut self) {
+            let Some(p) = self.film("video", "mp4", b'6') else {
+                return;
+            };
+            let octets = std::fs::metadata(&p).map(|m| m.len()).unwrap_or(0);
+            match relit(&p) {
+                Ok((duree, images, milieu, son)) => {
+                    self.verifie(
+                        "la vidéo se relit",
+                        (2.0..8.0).contains(&duree) && images as f64 >= duree * 20.0,
+                        format!("{duree:.2} s, {images} images, {} Ko, {son}", octets / 1024),
+                    );
+                    self.verifie(
+                        "taille paire de la zone",
+                        (milieu.l, milieu.h) == (400, 300),
+                        format!("{} x {}", milieu.l, milieu.h),
+                    );
+                    self.n += 1;
+                    self.garde("video-relue", &milieu);
+                }
+                Err(e) => self.verifie("la vidéo se relit", false, e),
+            }
+        }
+
+        fn gif(&mut self) {
+            let Some(p) = self.film("gif", "gif", b'7') else {
+                return;
+            };
+            let o = std::fs::read(&p).unwrap_or_default();
+            let mut d = gif::DecodeOptions::new();
+            d.set_color_output(gif::ColorOutput::RGBA);
+            let Ok(mut d) = d.read_info(&o[..]) else {
+                return self.verifie("le GIF se relit", false, "illisible");
+            };
+            let (l, h) = (d.width() as u32, d.height() as u32);
+            let mut toile = vec![0u8; (l * h * 4) as usize];
+            let (mut n, mut centiemes) = (0, 0u32);
+            while let Ok(Some(f)) = d.read_next_frame() {
+                n += 1;
+                centiemes += f.delay as u32;
+                for (i, c) in f.buffer.chunks(4).enumerate().filter(|c| c.1[3] == 255) {
+                    let x = f.left as usize + i % f.width as usize;
+                    let y = f.top as usize + i / f.width as usize;
+                    let o = (y * l as usize + x) * 4;
+                    toile[o..o + 4].copy_from_slice(c);
+                }
+            }
+            let duree = centiemes as f64 / 100.0;
+            self.verifie(
+                "le GIF se relit",
+                (l, h) == (400, 300) && (2.0..8.0).contains(&duree) && n as f64 > duree * 8.0,
+                format!("{l} x {h}, {duree:.2} s, {n} images, {} Ko", o.len() / 1024),
+            );
+            self.n += 1;
+            self.garde("gif-relu", &Pixels::de_rgba(l, h, toile));
+        }
+
+        // -------------------------------------------------------- défilante
+
+        fn defilante(&mut self) {
+            const H: i32 = 2600;
+            let page = Page::new(rect_px(180, 140, 560, 500), H);
+            self.lance();
+            self.fait("defilante");
+            let z = page.contenu();
+            self.zone(rect_px(z.x, z.y, z.l, z.h));
+            dors(900);
+            self.photo("defilante");
+            let avant = sequence();
+            let ok = attend(30_000, || {
+                sequence() != avant && presse_papiers("PNG").is_some()
+            });
+            let i = presse_papiers("PNG").and_then(|o| formats::lire_png(&o));
+            self.verifie(
+                "la page entière est assemblée",
+                ok && i.as_ref().is_some_and(|i| i.h as i32 == H),
+                format!("{:?} pour {} x {H}", i.as_ref().map(|i| (i.l, i.h)), z.l),
+            );
+            if let Some(i) = i {
+                // Chaque bande porte son rang, en noir et blanc.
+                let faux = (0..i.h as i32 / BANDE)
+                    .filter(|b| rang(&i, b * BANDE + BANDE / 2) != Some(*b))
+                    .count();
+                self.verifie(
+                    "aucune ligne perdue ni répétée",
+                    faux == 0,
+                    format!("{faux}"),
+                );
+                self.n += 1;
+                self.garde("defilante-image", &i.taille(i.l / 2, i.h / 2));
+            }
+            dors(800);
+            self.photo("defilante-vignette");
+        }
+
+        /// Une vraie page, dans un vrai navigateur.
+        fn navigateur(&mut self) {
+            let html = self.essai.join("page.html");
+            let mut t = String::from(
+                "<!doctype html><meta charset=utf-8><title>Page</title><style>body{margin:0;\
+                 font:16px/1.5 'Segoe UI'}header{position:sticky;top:0;background:#fff;\
+                 border-bottom:1px solid #ddd;padding:12px 24px;font-weight:600}\
+                 nav{position:fixed;left:0;top:50px;width:150px;padding:16px 24px;color:#666}\
+                 main{padding:8px 24px 40px 210px}</style><header>En-tête qui reste</header>\
+                 <nav>Accueil<br>Tarifs<br>Aide</nav><main>",
+            );
+            for i in 1..=60 {
+                t += &format!(
+                    "<h3>Partie {i}</h3><p>Le paragraphe {i} parle de {} choses et en oublie {}.</p>",
+                    i * 37 % 101,
+                    i * 53 % 89
+                );
+            }
+            let _ = std::fs::write(&html, t);
+            let edge = [
+                r"C:\Program Files (x86)\Microsoft\Edge\Application\msedge.exe",
+                r"C:\Program Files\Google\Chrome\Application\chrome.exe",
+            ]
+            .into_iter()
+            .find(|p| Path::new(p).exists());
+            let Some(edge) = edge else {
+                return self.dit("pas de navigateur ici");
+            };
+            let mut nav = Command::new(edge)
+                .arg(format!("--app=file:///{}", html.display()).replace('\\', "/"))
+                .arg(format!(
+                    "--user-data-dir={}",
+                    self.essai.join("navigateur").display()
+                ))
+                .args([
+                    "--no-first-run",
+                    "--no-default-browser-check",
+                    "--window-position=60,40",
+                    "--window-size=800,640",
+                ])
+                .spawn()
+                .ok();
+            let ok = attend(20_000, || titre_visible("Page").is_some());
+            dors(2500);
+            self.lance();
+            if !ok {
+                self.photo("navigateur-absent");
+                self.dit("le navigateur ne s'est pas ouvert");
+            } else {
+                self.fait("defilante");
+                self.zone(rect_px(70, 90, 760, 560));
+                dors(1200);
+                self.photo("navigateur");
+                let avant = sequence();
+                let ok = attend(45_000, || {
+                    sequence() != avant && presse_papiers("PNG").is_some()
+                });
+                let i = presse_papiers("PNG").and_then(|o| formats::lire_png(&o));
+                self.verifie(
+                    "page du navigateur assemblée",
+                    ok && i.as_ref().is_some_and(|i| i.h > 4000),
+                    format!("{:?}", i.as_ref().map(|i| (i.l, i.h))),
+                );
+                if let Some(i) = i {
+                    self.n += 1;
+                    let k = (2600.0 / i.h as f32).min(1.0);
+                    let p = i.taille((i.l as f32 * k) as u32, (i.h as f32 * k) as u32);
+                    self.garde("navigateur-image", &p);
+                    let haut = i.recadre(rect_px(0, 0, i.l as i32, 1300.min(i.h as i32)));
+                    self.garde("navigateur-haut", &haut);
+                }
+            }
+            if let Some(n) = &mut nav {
+                let _ = n.kill();
+            }
+            if let Some(h) = titre_visible("Page") {
+                unsafe {
+                    let _ = PostMessageW(Some(h), WM_CLOSE, WPARAM(0), LPARAM(0));
+                }
+            }
+            dors(800);
+        }
+
+        // -------------------------------------------------------- installation
+
+        fn installe(&mut self) {
+            let d = self.essai.join("telechargement");
+            let _ = std::fs::create_dir_all(&d);
+            let programme = d.join("BreezyShot-essai.exe");
+            if std::fs::copy(&self.exe, &programme).is_err() {
+                return self.verifie("copie de l'installateur", false, "");
+            }
+            let app = std::mem::replace(&mut self.exe, programme);
+            let mut i = self.commande(&[]).spawn().expect("installateur");
+            let pid = i.id();
+            let ok = attend(6000, || !visibles(pid).is_empty());
+            self.verifie("l'installateur s'ouvre", ok, format!("{:?}", visibles(pid)));
+            dors(1300);
+            self.photo("installateur");
+            touches(&[VK_RETURN]);
+            dors(350);
+            self.photo("installateur-marche");
+            let pose = self.essai.join("programmes/BreezyShot/breezyshot.exe");
+            let ok = attend(8000, || pose.exists());
+            self.verifie("l'app est posée", ok, format!("{pose:?}"));
+            dors(1800);
+            self.photo("installateur-fini");
+            let lien = self.essai.join("menu/BreezyShot.lnk");
+            self.verifie("raccourci du menu Démarrer", lien.exists(), "");
+            touches(&[VK_RETURN]);
+            dors(350);
+            self.photo("installateur-envol");
+            let ok = attend(8000, || {
+                matches!(i.try_wait(), Ok(Some(_))) && centre().is_some()
+            });
+            self.verifie("l'app installée prend le relais", ok, "");
+            let _ = i.kill();
+            dors(900);
+
+            // Par-dessus, app ouverte : elle se ferme, la nouvelle la remplace.
+            let mut i = self.commande(&[]).spawn().expect("installateur");
+            let pid = i.id();
+            attend(6000, || !visibles(pid).is_empty());
+            dors(900);
+            let avant = std::fs::metadata(&pose).and_then(|m| m.modified()).ok();
+            touches(&[VK_RETURN]);
+            let ok = attend(15_000, || {
+                std::fs::metadata(&pose).and_then(|m| m.modified()).ok() != avant
+            });
+            dors(1500);
+            self.photo("mise-a-jour");
+            self.verifie("mise à jour, app ouverte", ok, "");
+            touches(&[VK_RETURN]);
+            attend(8000, || matches!(i.try_wait(), Ok(Some(_))));
+            let _ = i.kill();
+            dors(900);
+
+            self.exe = pose.clone();
+            let mut i = self
+                .commande(&["--desinstaller"])
+                .spawn()
+                .expect("désinstallation");
+            let pid = i.id();
+            attend(6000, || !visibles(pid).is_empty());
+            dors(1200);
+            self.photo("desinstallation");
+            touches(&[VK_RETURN]);
+            let ok = attend(15_000, || !pose.exists());
+            dors(1300);
+            self.photo("desinstallation-finie");
+            self.verifie(
+                "tout est retiré",
+                ok && !lien.exists() && !self.essai.join("programmes/BreezyShot").exists(),
+                "",
+            );
+            self.verifie(
+                "les réglages restent",
+                self.essai.join("reglages/reglages.json").exists(),
+                "",
+            );
+            touches(&[VK_RETURN]);
+            attend(5000, || matches!(i.try_wait(), Ok(Some(_))));
+            let _ = i.kill();
+            self.exe = app;
+        }
+
+        // -------------------------------------------------------- mesures
+
+        fn temps_processeur(&self) -> f64 {
+            self.app.as_ref().map(|a| processeur(a.id())).unwrap_or(0.0)
+        }
+
+        /// La même épreuve pour deux versions de l'app : lancement, mémoire de tous ses
+        /// processus, temps entre la touche et l'écran figé.
+        fn mesure(&mut self, nom: &str) {
+            self.prepare("mesure");
+            // Chacune part de ses propres réglages d'origine.
+            let _ = std::fs::remove_file(self.essai.join("reglages/reglages.json"));
+            let taille = std::fs::metadata(&self.exe).map(|m| m.len()).unwrap_or(0);
+            let t = Instant::now();
+            let app = self.commande(&["--discret"]).spawn().expect("app");
+            let pid = app.id();
+            let _mire = Mire::new();
+            attend(20_000, || {
+                touches(&[VK_CONTROL, VK_SHIFT, VIRTUAL_KEY(b'1' as u16)]);
+                attend(400, || plein_ecran(pid, &self.ecran))
+            });
+            let pret = t.elapsed().as_millis();
+            touches(&[VK_ESCAPE]);
+            dors(4000);
+            let (mut prives, mut residents, mut n) = (0.0, 0.0, 0);
+            for p in famille(pid) {
+                let (a, b) = memoire_de(p);
+                prives += a;
+                residents += b;
+                n += 1;
+            }
+            let mut l = Vec::new();
+            for _ in 0..12 {
+                let t = Instant::now();
+                touches_vite(&[VK_CONTROL, VK_SHIFT, VIRTUAL_KEY(b'1' as u16)]);
+                if attend(3000, || plein_ecran(pid, &self.ecran)) {
+                    l.push(t.elapsed().as_secs_f64() * 1000.0);
+                }
+                relache(&[VK_CONTROL, VK_SHIFT, VIRTUAL_KEY(b'1' as u16)]);
+                dors(350);
+                touches(&[VK_ESCAPE]);
+                attend(3000, || !plein_ecran(pid, &self.ecran));
+                dors(450);
+            }
+            l.sort_by(f64::total_cmp);
+            let (avant, t) = (
+                famille(pid).iter().map(|p| processeur(*p)).sum::<f64>(),
+                Instant::now(),
+            );
+            dors(5000);
+            let repos = (famille(pid).iter().map(|p| processeur(*p)).sum::<f64>() - avant)
+                / t.elapsed().as_secs_f64()
+                * 100.0;
+            println!(
+                "MESURE {nom} : exe {:.1} Mo, prêt en {pret} ms, {n} processus, {prives:.1} Mo privés, \
+                 {residents:.1} Mo résidents, processeur au repos {repos:.2} %, touche vers écran figé : \
+                 médiane {:.0} ms, pire {:.0} ms ({} essais)",
+                taille as f64 / 1048576.0,
+                l.get(l.len() / 2).copied().unwrap_or(f64::NAN),
+                l.last().copied().unwrap_or(f64::NAN),
+                l.len()
+            );
+            let _ = self.commande(&["--quitter"]).status();
+            dors(1500);
+            let mut app = app;
+            let _ = app.kill();
+            dors(500);
+            let _ = std::fs::remove_dir_all(&self.essai);
+        }
+    }
+
+    /// Le plus grand cadre ouvert, s'il a la taille d'une vraie fenêtre.
+    fn grande(l: &[RectPx]) -> Option<RectPx> {
+        l.iter()
+            .copied()
+            .filter(|r| r.l >= 480 && r.h >= 360)
+            .max_by_key(|r| r.l * r.h)
+    }
+    fn frappe(c: char) {
+        touches(&[VIRTUAL_KEY(c as u16)]);
+        dors(120);
+    }
+    /// Du texte, lettre par lettre, accents compris.
+    fn ecrit(t: &str) {
+        for c in t.encode_utf16() {
+            for f in [KEYEVENTF_UNICODE, KEYEVENTF_UNICODE | KEYEVENTF_KEYUP] {
+                let mut e = INPUT {
+                    r#type: INPUT_KEYBOARD,
+                    ..Default::default()
+                };
+                e.Anonymous.ki = KEYBDINPUT {
+                    wScan: c,
+                    dwFlags: f,
+                    ..Default::default()
+                };
+                unsafe {
+                    SendInput(&[e], size_of::<INPUT>() as i32);
+                }
+            }
+            dors(12);
+        }
+    }
+    fn touches_vite(t: &[VIRTUAL_KEY]) {
+        for v in t {
+            touche(*v, true);
+        }
+    }
+    fn relache(t: &[VIRTUAL_KEY]) {
+        for v in t.iter().rev() {
+            touche(*v, false);
+        }
+    }
+
+    fn memoire_de(pid: u32) -> (f64, f64) {
+        unsafe {
+            let Ok(h) = OpenProcess(PROCESS_QUERY_INFORMATION | PROCESS_VM_READ, false, pid) else {
+                return (0.0, 0.0);
+            };
+            let mut c = PROCESS_MEMORY_COUNTERS_EX::default();
+            let n = size_of::<PROCESS_MEMORY_COUNTERS_EX>() as u32;
+            let _ = GetProcessMemoryInfo(h, (&mut c as *mut PROCESS_MEMORY_COUNTERS_EX).cast(), n);
+            let _ = CloseHandle(h);
+            (
+                c.PrivateUsage as f64 / 1048576.0,
+                c.WorkingSetSize as f64 / 1048576.0,
+            )
+        }
+    }
+    /// Secondes de processeur prises par ce processus.
+    fn processeur(pid: u32) -> f64 {
+        unsafe {
+            let Ok(h) = OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, false, pid) else {
+                return 0.0;
+            };
+            let mut t = [FILETIME::default(); 4];
+            let [a, b, c, d] = &mut t;
+            let _ = GetProcessTimes(h, a, b, c, d);
+            let _ = CloseHandle(h);
+            let s =
+                |f: &FILETIME| ((f.dwHighDateTime as u64) << 32 | f.dwLowDateTime as u64) as f64;
+            (s(&t[2]) + s(&t[3])) / 1e7
+        }
+    }
+    /// Un processus et tous ceux qu'il a lancés.
+    fn famille(pid: u32) -> Vec<u32> {
+        use windows::Win32::System::Diagnostics::ToolHelp::*;
+        let mut l = vec![pid];
+        unsafe {
+            let Ok(h) = CreateToolhelp32Snapshot(TH32CS_SNAPPROCESS, 0) else {
+                return l;
+            };
+            let mut tous = Vec::new();
+            let mut e = PROCESSENTRY32W {
+                dwSize: size_of::<PROCESSENTRY32W>() as u32,
+                ..Default::default()
+            };
+            let mut ok = Process32FirstW(h, &mut e).is_ok();
+            while ok {
+                tous.push((e.th32ProcessID, e.th32ParentProcessID));
+                ok = Process32NextW(h, &mut e).is_ok();
+            }
+            let _ = CloseHandle(h);
+            let mut i = 0;
+            while i < l.len() {
+                for (p, parent) in &tous {
+                    if *parent == l[i] && !l.contains(p) {
+                        l.push(*p);
+                    }
+                }
+                i += 1;
+            }
+        }
+        l
+    }
+    /// Une fenêtre de cette app couvre l'écran.
+    fn plein_ecran(pid: u32, e: &RectPx) -> bool {
+        struct C(Vec<u32>, RectPx, bool);
+        unsafe extern "system" fn une(h: HWND, d: LPARAM) -> BOOL {
+            let c = unsafe { &mut *(d.0 as *mut C) };
+            let mut p = 0;
+            unsafe {
+                GetWindowThreadProcessId(h, Some(&mut p));
+                if c.0.contains(&p) && IsWindowVisible(h).as_bool() {
+                    let mut r = RECT::default();
+                    let _ = GetWindowRect(h, &mut r);
+                    let r = gel::de_rect(&r);
+                    let ex = GetWindowLongW(h, GWL_EXSTYLE) as u32;
+                    c.2 |= r.inter(&c.1) == c.1 && ex & WS_EX_TRANSPARENT.0 == 0;
+                }
+            }
+            true.into()
+        }
+        let mut c = C(vec![pid], *e, false);
+        unsafe {
+            let _ = EnumWindows(Some(une), LPARAM(&mut c as *mut C as isize));
+        }
+        c.2
+    }
+    fn titre_visible(debut: &str) -> Option<HWND> {
+        struct C(String, Option<HWND>);
+        unsafe extern "system" fn une(h: HWND, d: LPARAM) -> BOOL {
+            let c = unsafe { &mut *(d.0 as *mut C) };
+            let mut t = [0u16; 200];
+            unsafe {
+                let n = GetWindowTextW(h, &mut t) as usize;
+                if IsWindowVisible(h).as_bool()
+                    && String::from_utf16_lossy(&t[..n]).starts_with(&c.0)
+                {
+                    c.1 = Some(h);
+                }
+            }
+            true.into()
+        }
+        let mut c = C(debut.into(), None);
+        unsafe {
+            let _ = EnumWindows(Some(une), LPARAM(&mut c as *mut C as isize));
+        }
+        c.1
+    }
+
+    /// Durée, nombre d'images, image du milieu et présence du son.
+    fn relit(p: &Path) -> Result<(f64, usize, Pixels, String), String> {
+        use windows::Win32::Media::MediaFoundation::*;
+        use windows::Win32::System::Com::*;
+        let f = || -> windows::core::Result<(f64, usize, Pixels, String)> {
+            unsafe {
+                let _ = CoInitializeEx(None, COINIT_MULTITHREADED);
+                MFStartup(MF_VERSION, MFSTARTUP_LITE)?;
+                let mut a = None;
+                MFCreateAttributes(&mut a, 1)?;
+                let a = a.unwrap();
+                a.SetUINT32(&MF_SOURCE_READER_ENABLE_VIDEO_PROCESSING, 1)?;
+                let t = breezyshot::windows::large(&p.to_string_lossy());
+                let r = MFCreateSourceReaderFromURL(PCWSTR(t.as_ptr()), &a)?;
+                let v = MF_SOURCE_READER_FIRST_VIDEO_STREAM.0 as u32;
+                let s = MF_SOURCE_READER_FIRST_AUDIO_STREAM.0 as u32;
+                let son = match r.GetNativeMediaType(s, 0) {
+                    Ok(t) => format!(
+                        "son {} Hz {} voies",
+                        t.GetUINT32(&MF_MT_AUDIO_SAMPLES_PER_SECOND)?,
+                        t.GetUINT32(&MF_MT_AUDIO_NUM_CHANNELS)?
+                    ),
+                    Err(_) => "sans son".into(),
+                };
+                let t = MFCreateMediaType()?;
+                t.SetGUID(&MF_MT_MAJOR_TYPE, &MFMediaType_Video)?;
+                t.SetGUID(&MF_MT_SUBTYPE, &MFVideoFormat_RGB32)?;
+                r.SetCurrentMediaType(v, None, &t)?;
+                let mut n = 0;
+                let mut fin = 0i64;
+                let mut images: Vec<Pixels> = Vec::new();
+                loop {
+                    let (mut etat, mut e) = (0u32, None);
+                    r.ReadSample(v, 0, None, Some(&mut etat), None, Some(&mut e))?;
+                    if etat & MF_SOURCE_READERF_ENDOFSTREAM.0 as u32 != 0 {
+                        break;
+                    }
+                    let Some(e) = e else { continue };
+                    n += 1;
+                    fin = e.GetSampleTime()? + e.GetSampleDuration().unwrap_or(0);
+                    if n % 10 != 5 {
+                        continue;
+                    }
+                    let t = r.GetCurrentMediaType(v)?;
+                    let d = t.GetUINT64(&MF_MT_FRAME_SIZE)?;
+                    let (l, h) = ((d >> 32) as u32, d as u32);
+                    let pas = t.GetUINT32(&MF_MT_DEFAULT_STRIDE).unwrap_or(l * 4) as i32;
+                    let b = e.ConvertToContiguousBuffer()?;
+                    let (mut q, mut lu) = (std::ptr::null_mut(), 0);
+                    b.Lock(&mut q, None, Some(&mut lu))?;
+                    let o = std::slice::from_raw_parts(q, lu as usize);
+                    let mut i = Pixels::new(l, h);
+                    let ligne = pas.unsigned_abs() as usize;
+                    for y in 0..h as usize {
+                        let de = if pas < 0 { h as usize - 1 - y } else { y } * ligne;
+                        let vers = y * l as usize * 4;
+                        i.o[vers..vers + l as usize * 4]
+                            .copy_from_slice(&o[de..de + l as usize * 4]);
+                    }
+                    i.o.chunks_exact_mut(4).for_each(|c| c[3] = 255);
+                    b.Unlock()?;
+                    // La zone d'affichage peut être plus petite que le tampon.
+                    let mut z = [0u8; size_of::<MFVideoArea>()];
+                    if t.GetBlob(&MF_MT_MINIMUM_DISPLAY_APERTURE, &mut z, None)
+                        .is_ok()
+                    {
+                        let z: MFVideoArea = std::ptr::read_unaligned(z.as_ptr().cast());
+                        i = i.recadre(rect_px(0, 0, z.Area.cx, z.Area.cy));
+                    }
+                    images.push(i);
+                }
+                let m = images.len() / 2;
+                let i = images
+                    .into_iter()
+                    .nth(m)
+                    .ok_or_else(windows::core::Error::empty)?;
+                Ok((fin as f64 / 1e7, n, i, son))
+            }
+        };
+        f().map_err(|e| format!("{:08x} {}", e.code().0, e.message()))
+    }
+
+    // ------------------------------------------------------------ une page qui défile
+
+    /// Chaque bande de la page porte son rang en binaire.
+    const BANDE: i32 = 20;
+
+    struct Page {
+        h: HWND,
+    }
+    thread_local! {
+        static HAUT: std::cell::Cell<(i32, i32)> = const { std::cell::Cell::new((0, 0)) };
+    }
+    unsafe extern "system" fn page(h: HWND, m: u32, w: WPARAM, l: LPARAM) -> LRESULT {
+        unsafe {
+            match m {
+                WM_MOUSEWHEEL => {
+                    let d = ((w.0 >> 16) & 0xFFFF) as i16 as i32;
+                    let mut r = RECT::default();
+                    let _ = GetClientRect(h, &mut r);
+                    let (y, max) = HAUT.get();
+                    let y = (y - d * 57 / 120).clamp(0, (max - r.bottom).max(0));
+                    HAUT.set((y, max));
+                    let _ = InvalidateRect(Some(h), None, false);
+                    LRESULT(0)
+                }
+                WM_ERASEBKGND => LRESULT(1),
+                WM_PAINT => {
+                    let mut p = PAINTSTRUCT::default();
+                    let ecran = BeginPaint(h, &mut p);
+                    let mut c = RECT::default();
+                    let _ = GetClientRect(h, &mut c);
+                    let dc = CreateCompatibleDC(Some(ecran));
+                    let bm = CreateCompatibleBitmap(ecran, c.right, c.bottom);
+                    let avant = SelectObject(dc, bm.into());
+                    let (blanc, noir) = (
+                        CreateSolidBrush(COLORREF(0xFFFFFF)),
+                        CreateSolidBrush(COLORREF(0x201810)),
+                    );
+                    FillRect(dc, &c, blanc);
+                    let (haut, _) = HAUT.get();
+                    let mut b = haut / BANDE;
+                    while b * BANDE - haut < c.bottom {
+                        let y = b * BANDE - haut;
+                        for i in (0..12).filter(|i| b >> i & 1 == 1) {
+                            let r = RECT {
+                                left: 20 + i * 14,
+                                top: y + 4,
+                                right: 30 + i * 14,
+                                bottom: y + 16,
+                            };
+                            FillRect(dc, &r, noir);
+                        }
+                        let t: Vec<u16> = format!("Ligne {b} de la page").encode_utf16().collect();
+                        let _ = TextOutW(dc, 220, y + 1, &t);
+                        b += 1;
+                    }
+                    let _ = BitBlt(ecran, 0, 0, c.right, c.bottom, Some(dc), 0, 0, SRCCOPY);
+                    SelectObject(dc, avant);
+                    for o in [bm.into(), HGDIOBJ::from(blanc), noir.into()] {
+                        let _ = DeleteObject(o);
+                    }
+                    let _ = DeleteDC(dc);
+                    let _ = EndPaint(h, &p);
+                    LRESULT(0)
+                }
+                _ => DefWindowProcW(h, m, w, l),
+            }
+        }
+    }
+    /// Le rang écrit dans la bande qui passe à cette hauteur.
+    fn rang(p: &Pixels, y: i32) -> Option<i32> {
+        let mut n = 0;
+        for i in 0..12 {
+            if p.lire(25 + i * 14, y)?.r < 0.5 {
+                n |= 1 << i;
+            }
+        }
+        Some(n)
+    }
+    impl Page {
+        fn new(r: RectPx, hauteur: i32) -> Page {
+            HAUT.set((0, hauteur));
+            unsafe {
+                let m = GetModuleHandleW(None).unwrap();
+                let c = WNDCLASSW {
+                    lpfnWndProc: Some(page),
+                    hInstance: m.into(),
+                    lpszClassName: w!("PageEssai"),
+                    hCursor: LoadCursorW(None, IDC_ARROW).unwrap_or_default(),
+                    ..Default::default()
+                };
+                RegisterClassW(&c);
+                let h = CreateWindowExW(
+                    WINDOW_EX_STYLE(0),
+                    w!("PageEssai"),
+                    w!("Une longue page"),
+                    WS_OVERLAPPEDWINDOW | WS_VISIBLE,
+                    r.x,
+                    r.y,
+                    r.l,
+                    r.h,
+                    None,
+                    None,
+                    Some(m.into()),
+                    None,
+                )
+                .unwrap();
+                let _ = SetForegroundWindow(h);
+                pompe();
+                Page { h }
+            }
+        }
+        fn contenu(&self) -> RectPx {
+            unsafe {
+                let (mut r, mut p) = (RECT::default(), POINT::default());
+                let _ = GetClientRect(self.h, &mut r);
+                let _ = ClientToScreen(self.h, &mut p);
+                rect_px(p.x, p.y, r.right, r.bottom)
+            }
+        }
+    }
+    impl Drop for Page {
+        fn drop(&mut self) {
+            unsafe {
+                let _ = DestroyWindow(self.h);
+            }
+        }
+    }
+    /// La page avance toute seule pendant ce temps.
+    fn anime(p: &Page, ms: u64) {
+        let t = Instant::now();
+        while (t.elapsed().as_millis() as u64) < ms {
+            let (y, max) = HAUT.get();
+            HAUT.set(((y + 3) % (max / 2), max));
+            unsafe {
+                let _ = InvalidateRect(Some(p.h), None, false);
+            }
+            pompe();
+            dors(15);
+        }
     }
 
     pub fn attend(ms: u64, mut f: impl FnMut() -> bool) -> bool {
@@ -380,8 +1376,8 @@ mod essai {
                 ..Default::default()
             };
             e.Anonymous.mi = MOUSEINPUT {
-                dx: ((x * 65536 + 32768) / l) as i32,
-                dy: ((y * 65536 + 32768) / h) as i32,
+                dx: (x * 65536 + 32768) / l,
+                dy: (y * 65536 + 32768) / h,
                 dwFlags: MOUSEEVENTF_MOVE | MOUSEEVENTF_ABSOLUTE,
                 ..Default::default()
             };
@@ -577,9 +1573,5 @@ mod essai {
                 let _ = DestroyWindow(self.h);
             }
         }
-    }
-    #[allow(dead_code)]
-    fn existe(p: &Path) -> bool {
-        p.exists()
     }
 }

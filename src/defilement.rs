@@ -397,7 +397,7 @@ mod tests {
             s = s.wrapping_mul(1_664_525).wrapping_add(1_013_904_223);
             s >> 16
         };
-        let mut bloc = |p: &mut Pixels, x: u32, y: u32, bl: u32, bh: u32, c: Couleur| {
+        let bloc = |p: &mut Pixels, x: u32, y: u32, bl: u32, bh: u32, c: Couleur| {
             p.colle(&Pixels::uni(bl, bh, c), x as i32, y as i32);
         };
         let mut y = 20;

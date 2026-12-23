@@ -104,6 +104,10 @@ pub fn ecrit_texte(cle: &str, nom: &str, v: &str) -> bool {
         .collect();
     ecrit(cle, nom, REG_SZ, &o)
 }
+#[cfg(test)]
+pub fn ecrit_octets(cle: &str, nom: &str, o: &[u8]) -> bool {
+    ecrit(cle, nom, REG_BINARY, o)
+}
 pub fn ecrit_nombre(cle: &str, nom: &str, v: u32) -> bool {
     ecrit(cle, nom, REG_DWORD, &v.to_le_bytes())
 }

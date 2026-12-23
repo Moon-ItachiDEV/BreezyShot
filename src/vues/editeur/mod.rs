@@ -936,8 +936,7 @@ impl Editeur {
             self.vision.centre = self.vision.centre - d * (1.0 / z);
             // Hors zoom choisi, une page haute défile aussi.
             if self.vision.zoom.is_none() {
-                self.vision.zoom =
-                    Some(z).filter(|_| self.h.doc.sortie().h * z > utile.h - 52.0 + 1.0);
+                self.vision.zoom = (self.h.doc.sortie().h * z > utile.h - 52.0 + 1.0).then_some(z);
             }
         }
         ui.anime = true;

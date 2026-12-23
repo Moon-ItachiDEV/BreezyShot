@@ -14,7 +14,8 @@ mod regler;
 pub mod types;
 pub use types::*;
 
-#[cfg(test)]
+// Joués avec le rendu logiciel, qui n'est compilé que hors de Windows.
+#[cfg(all(test, not(windows)))]
 mod essais;
 
 use crate::dessin::Toile;

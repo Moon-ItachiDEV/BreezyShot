@@ -210,7 +210,7 @@ fn noms(dossier: &Path) -> Vec<(i64, u32, String)> {
         .filter_map(|e| e.file_name().into_string().ok())
         .filter_map(|n| cle(&n).map(|(ms, k)| (ms, k, n)))
         .collect();
-    v.sort_by(|a, b| (b.0, b.1).cmp(&(a.0, a.1)));
+    v.sort_by_key(|x| std::cmp::Reverse((x.0, x.1)));
     v
 }
 

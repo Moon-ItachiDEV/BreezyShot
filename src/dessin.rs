@@ -401,9 +401,11 @@ impl Toile {
 }
 
 type CleOmbre = (usize, usize, u32, u32, u32, u32);
+/// L'image, sa marge et son dernier usage.
+type Ombres = HashMap<CleOmbre, (Image, usize, u64)>;
 
 thread_local! {
-    static OMBRES: RefCell<(u64, HashMap<CleOmbre, (Image, usize, u64)>)> = RefCell::default();
+    static OMBRES: RefCell<(u64, Ombres)> = RefCell::default();
 }
 
 fn ombre_gardee(l: usize, h: usize, rayon: f32, sigma: f32, c: Couleur) -> (Image, usize) {

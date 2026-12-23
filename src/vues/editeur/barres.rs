@@ -39,7 +39,6 @@ enum Signe {
     Style(StyleTexte),
     Marge(f32),
     Coin(f32),
-    Rien,
 }
 
 impl Piece {
@@ -337,9 +336,8 @@ impl Editeur {
             ui.t.icone(o.icone(), r.centre(), 20.0, th.texte.vers(th.sur_accent, e));
             ui.presse_fin();
             if rep.debut || rep.clic {
-                if self.main.outil != o || self.choisi.is_some() {
-                    self.prend(o);
-                } else if rep.debut && o == Outil::Fond && self.h.doc.fond.is_none() {
+                let pose_un_fond = rep.debut && o == Outil::Fond && self.h.doc.fond.is_none();
+                if self.main.outil != o || self.choisi.is_some() || pose_un_fond {
                     self.prend(o);
                 }
             }
@@ -1073,7 +1071,6 @@ fn arc_en_ciel(ui: &mut Ui, c: Pt, r: f32, ep: f32) {
 
 fn dessine_signe(ui: &mut Ui, s: Signe, c: Pt, couleur: Couleur) {
     match s {
-        Signe::Rien => {}
         Signe::Icone(i) => ui.t.icone(i, c, 18.0, couleur),
         Signe::Trait(e) => {
             ui.t.segment(c + pt(-7.0, 4.0), c + pt(7.0, -4.0), e, couleur)
