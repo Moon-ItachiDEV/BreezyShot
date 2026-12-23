@@ -34,6 +34,8 @@ pub const DEGRADES: [(&str, u32, u32); 6] = [
 const PAS_MAX: usize = 200;
 const PAS_ANGLE: f32 = std::f32::consts::PI / 12.0;
 const DECALAGE_COPIE: f32 = 16.0;
+/// Creux à l'arrière d'une pointe de flèche, en part de sa longueur.
+const ENCOCHE: f32 = 0.72;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub enum StyleTexte {
@@ -206,6 +208,24 @@ fn points_fleche(a: Pt, b: Pt, c: Option<Pt>, n: usize) -> Vec<Pt> {
         .collect()
 }
 
+/// Où le corps entre dans la pointe, longue de `h`, et le sens de celle-ci : dans l'axe du
+/// corps, même quand la flèche est courbe.
+fn entree_pointe(a: Pt, b: Pt, c: Option<Pt>, h: f32, au_bout: bool) -> (f32, Pt) {
+    let bout = if au_bout { b } else { a };
+    let en = |k: f32| if au_bout { 1.0 - k } else { k };
+    let (mut pres, mut loin) = (0.0, 0.5);
+    for _ in 0..16 {
+        let k = (pres + loin) / 2.0;
+        if (sur_fleche(a, b, c, en(k)).0 - bout).norme() < h * ENCOCHE {
+            pres = k;
+        } else {
+            loin = k;
+        }
+    }
+    let t = en(loin);
+    (t, (bout - sur_fleche(a, b, c, t).0).unite())
+}
+
 fn longueur(l: &[Pt]) -> f32 {
     l.windows(2).map(|s| (s[1] - s[0]).norme()).sum()
 }
@@ -336,9 +356,10 @@ impl Objet {
     /// Longueur de la pointe d'une flèche.
     fn pointe(&self) -> f32 {
         match &self.corps {
-            Corps::Fleche { a, b, c, .. } => {
+            Corps::Fleche { a, b, c, double } => {
                 let l = longueur(&points_fleche(*a, *b, *c, 32));
-                (l * 0.55).min(self.trait_() * 3.4 + 14.0)
+                let part = if *double { 0.4 } else { 0.55 };
+                (l * part).min(self.trait_() * 3.4 + 14.0)
             }
             _ => 0.0,
         }
@@ -395,9 +416,9 @@ impl Objet {
                     v.push((vec![p, m], h * 0.26));
                     v.push((vec![m, p - u * h], h * 0.52));
                 };
-                tete(*b, sur_fleche(*a, *b, *c, 1.0).1);
+                tete(*b, entree_pointe(*a, *b, *c, h, true).1);
                 if *double {
-                    tete(*a, sur_fleche(*a, *b, *c, 0.0).1 * -1.0);
+                    tete(*a, entree_pointe(*a, *b, *c, h, false).1);
                 }
                 v
             }
@@ -668,14 +689,14 @@ impl Objet {
                 let h = self.pointe();
                 let ech = (h / (e * 3.4 + 14.0)).max(0.5);
                 let w = e * ech;
-                let l = points_fleche(*a, *b, *c, 28);
-                let total = longueur(&l).max(1.0);
                 // Le corps s'élargit du départ jusqu'à l'entrée de la pointe.
                 let (t0, t1) = (w * if *double { 0.6 } else { 0.2 }, w * 0.6);
-                let (debut, fin) = (
-                    if *double { h * 0.72 / total } else { 0.0 },
-                    1.0 - h * 0.72 / total,
-                );
+                let (fin, vers_b) = entree_pointe(*a, *b, *c, h, true);
+                let (debut, vers_a) = if *double {
+                    entree_pointe(*a, *b, *c, h, false)
+                } else {
+                    (0.0, vers_b)
+                };
                 let n = if c.is_some() { 28 } else { 1 };
                 let (mut g, mut d) = (Vec::new(), Vec::new());
                 for i in 0..=n {
@@ -696,13 +717,14 @@ impl Objet {
                 }
                 let mut tete = |p: Pt, u: Pt| {
                     let (n, base) = (u.normale() * (h * 0.52), p - u * h);
-                    let q = Chemin::polyligne(&[p, base + n, p - u * (h * 0.72), base - n], true);
+                    let q =
+                        Chemin::polyligne(&[p, base + n, p - u * (h * ENCOCHE), base - n], true);
                     t.push((q.clone(), 0.0));
                     t.push((q, (e * 0.25).max(1.0) + plus));
                 };
-                tete(*b, sur_fleche(*a, *b, *c, 1.0).1);
+                tete(*b, vers_b);
                 if *double {
-                    tete(*a, sur_fleche(*a, *b, *c, 0.0).1 * -1.0);
+                    tete(*a, vers_a);
                 }
             }
             Corps::Rectangle { r, plein, arrondi } => {
