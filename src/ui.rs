@@ -84,6 +84,8 @@ pub struct Entrees {
     pub bouton: bool,
     pub appui: bool,
     pub relache: bool,
+    /// Ce relâché a été vu trop tard : la souris est déjà ailleurs.
+    pub perdu: bool,
     pub double: bool,
     pub droit: bool,
     /// Bouton du milieu tenu.
@@ -456,7 +458,7 @@ impl<'a> Ui<'a> {
         }
         if self.m.actif == Some(id) {
             // Au relâché aussi : le dernier bout du geste arrive parfois avec lui.
-            rep.tenu = self.e.bouton || self.e.relache;
+            rep.tenu = self.e.bouton || self.e.relache && !self.e.perdu;
             if self.m.glisse {
                 rep.tire = self.e.souris.map(|s| s - self.m.depart);
             }

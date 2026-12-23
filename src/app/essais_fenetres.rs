@@ -32,6 +32,20 @@ fn fleche(h: &mut Hote) {
     let c = milieu(h, Fen::Editeur);
     h.tire(Fen::Editeur, (c.0 - 90.0, c.1 - 60.0), (c.0 + 60.0, c.1));
 }
+fn rectangle(h: &mut Hote) {
+    let c = milieu(h, Fen::Editeur);
+    h.touche(Fen::Editeur, Touche::Car('R'), RIEN);
+    h.tire(
+        Fen::Editeur,
+        (c.0 + 20.0, c.1 - 80.0),
+        (c.0 + 100.0, c.1 + 10.0),
+    );
+}
+/// Demande une sortie à l'éditeur, comme un clic sur son bouton.
+fn sort(h: &mut Hote, s: Sortie) {
+    h.app.editeur().unwrap().sort(s);
+    h.attend(0.05);
+}
 fn editeur(h: &Hote) -> &crate::vues::editeur::Editeur {
     match h.app.vues.get(&Fen::Editeur) {
         Some(Vue::Editeur(v)) => v,
@@ -969,4 +983,137 @@ fn preuve_epingle_d_un_ecran_debranche() {
         r.x < e.r.droite(),
         "l'épingle repart hors de l'écran : {r:?}"
     );
+}
+
+// ---------------------------------------------------------------- gestes qui se chevauchent
+
+#[test]
+fn enregistrer_pendant_copier_et_fermer() {
+    let mut h = dans_l_editeur("copie-puis-ecrit");
+    fleche(&mut h);
+    let images = h.app.dossiers.images.clone();
+    let avant = compte(&images);
+    h.retient = true;
+    sort(&mut h, Sortie::Copier { ferme: true });
+    h.touche(Fen::Editeur, Touche::Car('S'), CTRL);
+    h.libere();
+    h.attend(0.5);
+    assert_eq!(compte(&images), avant + 1, "les deux se font");
+    assert!(!h.ouvertes.contains(&Fen::Editeur), "puis il se ferme");
+}
+
+#[test]
+fn une_annotation_pendant_copier_et_fermer_n_est_pas_perdue() {
+    let mut h = dans_l_editeur("copie-puis-note");
+    fleche(&mut h);
+    h.retient = true;
+    sort(&mut h, Sortie::Copier { ferme: true });
+    rectangle(&mut h);
+    h.libere();
+    h.attend(0.5);
+    assert!(editeur(&h).demande_ouverte(), "il demande avant de fermer");
+}
+
+#[test]
+fn copier_le_texte_en_attente_n_empeche_ni_de_fermer_ni_de_quitter() {
+    for quitte in [false, true] {
+        let mut h = dans_l_editeur(if quitte {
+            "texte-quitte"
+        } else {
+            "texte-ferme"
+        });
+        fleche(&mut h);
+        h.retient = true;
+        h.touche(Fen::Editeur, Touche::Car('S'), CTRL);
+        h.app.editeur().unwrap().sort(Sortie::Texte);
+        if quitte {
+            h.action(Action::Quitter);
+        } else {
+            h.ev(Ev::FermeDemande(Fen::Editeur));
+        }
+        h.attend(0.1);
+        h.libere();
+        h.attend(0.5);
+        assert_eq!(h.quitte, quitte);
+        assert!(!h.ouvertes.contains(&Fen::Editeur));
+    }
+}
+
+#[test]
+fn deux_sorties_demandees_dans_la_meme_passe() {
+    let mut h = dans_l_editeur("meme-passe");
+    fleche(&mut h);
+    h.attend(0.2);
+    let bouton = crate::ui::id(("sortie", Bouton::Texte));
+    let c = h.app.memoires[&Fen::Editeur]
+        .place(bouton)
+        .unwrap()
+        .centre();
+    let n = h.copies.len();
+    h.souris(Fen::Editeur, c.x, c.y, false, false, false);
+    h.souris(Fen::Editeur, c.x, c.y, true, true, false);
+    let copier = Sortie::Copier { ferme: false };
+    h.app.editeur().unwrap().sort(copier);
+    h.souris(Fen::Editeur, c.x, c.y, false, false, true);
+    h.attend(0.1);
+    assert_eq!((h.lues.len(), h.copies.len()), (1, n + 1));
+}
+
+#[test]
+fn un_relache_vu_trop_tard_ne_deplace_rien() {
+    let mut h = dans_l_editeur("relache");
+    let (e, c) = (Fen::Editeur, milieu(&h, Fen::Editeur));
+    rectangle(&mut h);
+    let r = editeur(&h).h.doc.objets[0].cadre();
+    h.touche(e, Touche::Echap, RIEN);
+    let bord = (c.0 + 20.0, c.1 - 40.0);
+    h.souris(e, bord.0, bord.1, false, false, false);
+    h.souris(e, bord.0, bord.1, true, true, false);
+    h.souris(e, bord.0 + 10.0, bord.1, false, true, false);
+    let tire = editeur(&h).h.doc.objets[0].cadre();
+    assert!(tire.x > r.x);
+    h.t += 0.01;
+    h.passe(
+        e,
+        Entrees {
+            souris: Some(pt(c.0 - 200.0, c.1 + 40.0)),
+            relache: true,
+            perdu: true,
+            ..Default::default()
+        },
+    );
+    assert_eq!(editeur(&h).h.doc.objets[0].cadre(), tire);
+}
+
+#[test]
+fn un_travail_perdu_n_oublie_pas_la_fermeture() {
+    let mut h = dans_l_editeur("perdu-ferme");
+    fleche(&mut h);
+    h.retient = true;
+    h.touche(Fen::Editeur, Touche::Car('S'), CTRL);
+    h.ev(Ev::FermeDemande(Fen::Editeur));
+    h.retenus.clear();
+    h.retient = false;
+    h.ev(Ev::Interrompu);
+    h.attend(0.2);
+    assert!(editeur(&h).demande_ouverte());
+}
+
+#[test]
+fn le_meme_breezy_ouvert_deux_fois_garde_ses_notes() {
+    let mut h = dans_l_editeur("deux-fois");
+    fleche(&mut h);
+    let c = h.app.dossiers.temp.join("x.breezy");
+    std::fs::create_dir_all(c.parent().unwrap()).unwrap();
+    h.sous = Some(c.clone());
+    sort(&mut h, Sortie::Breezy);
+    rectangle(&mut h);
+    // Double-clic sur le même fichier : ce qu'il contient est plus vieux que l'éditeur.
+    h.ev(Ev::Ouvre(c));
+    h.attend(0.2);
+    assert!(!editeur(&h).demande_ouverte());
+    sort(&mut h, Sortie::Breezy);
+    h.ev(Ev::FermeDemande(Fen::Editeur));
+    h.attend(0.3);
+    assert!(!h.ouvertes.contains(&Fen::Editeur));
 }

@@ -48,6 +48,12 @@ impl App {
     }
 
     fn ouvre_editeur(&mut self, a: AOuvrir) {
+        // Ce fichier est déjà là, avec des notes à garder : ce qu'on vient d'en lire est plus vieux.
+        if let Some(Vue::Editeur(v)) = self.vues.get(&Fen::Editeur) {
+            if a.fichier.is_some() && v.fichier == a.fichier && v.a_perdre() {
+                return self.effets.push(Effet::Devant(Fen::Editeur));
+            }
+        }
         // Un seul éditeur : la capture suivante attend que celle-ci soit rangée.
         if self.vues.contains_key(&Fen::Editeur) {
             self.a_ouvrir.push_back(a);
@@ -81,6 +87,8 @@ impl App {
     /// Demande de fermeture, par la croix, par Windows ou par la capture suivante.
     pub(super) fn ferme_editeur(&mut self) {
         let Some(v) = self.editeur() else { return };
+        // On ne lit pas le texte d'une image que l'on ferme.
+        v.oublie_lecture();
         if v.occupe() {
             // Ce qui est en train de sortir aboutit d'abord.
             v.ferme_apres = true;
@@ -240,10 +248,13 @@ impl App {
     /// La copie, l'enregistrement ou le glisser sont faits.
     pub(super) fn editeur_copie(&mut self, ferme: bool, ok: bool) {
         if ok && ferme {
-            self.ferme(Fen::Editeur);
+            if let Some(v) = self.editeur() {
+                v.ferme_apres = true;
+            }
+        }
+        self.fini(Bouton::Copier, ok);
+        if ok && ferme {
             self.reussite("Copié dans le presse-papiers");
-        } else {
-            self.fini(Bouton::Copier, ok);
         }
     }
     pub(super) fn editeur_enregistre(&mut self, c: Option<&PathBuf>) {

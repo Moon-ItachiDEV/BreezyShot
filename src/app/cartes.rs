@@ -246,6 +246,9 @@ impl App {
         }
         if let Some(v) = self.editeur() {
             v.libere();
+            if std::mem::take(&mut v.ferme_apres) {
+                self.ferme_editeur();
+            }
         }
         self.erreur("L'action n'a pas abouti", "Une erreur est survenue.", false);
     }

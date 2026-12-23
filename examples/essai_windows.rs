@@ -113,6 +113,7 @@ mod essai {
             ("sombre", Banc::sombre),
             ("echelle", Banc::echelle),
             ("ecrans", Banc::ecrans),
+            ("debranche", Banc::debranche),
         ];
         for (nom, f) in TOUS {
             if a.len() > 2 && !a[2..].iter().any(|x| x == nom) {
@@ -1522,17 +1523,7 @@ mod essai {
 
             // Une épingle passe d'un écran à l'autre.
             (self.ecran, self.k) = (b, tous[1].k);
-            let z = rect_px(mires[1].r.x + 20, mires[1].r.y + 80, 300, 200);
-            touches(&[VK_CONTROL, VK_SHIFT, VIRTUAL_KEY(b'1' as u16)]);
-            self.zone(z);
-            dors(1100);
-            let c = self.carte(z.l, z.h);
-            self.rond(c, 2);
-            let avant = self.fenetres();
-            clic();
-            let neuve = || self.fenetres().into_iter().find(|r| !avant.contains(r));
-            attend(3000, || neuve().is_some());
-            if let Some(e) = neuve() {
+            if let Some(e) = self.epingle_dans(&mires[1]) {
                 let (de, vers) = (e.centre(), a.centre());
                 souris(de.0, de.1);
                 dors(200);
@@ -1555,6 +1546,70 @@ mod essai {
             self.photo("ecrans-epingle");
             self.arrete();
             drop(mires);
+        }
+
+        /// Capture un morceau de la mire et l'épingle depuis sa vignette.
+        fn epingle_dans(&mut self, m: &Mire) -> Option<RectPx> {
+            let z = rect_px(m.r.x + 20, m.r.y + 80, 300, 200);
+            touches(&[VK_CONTROL, VK_SHIFT, VIRTUAL_KEY(b'1' as u16)]);
+            self.zone(z);
+            dors(1100);
+            let c = self.carte(z.l, z.h);
+            self.rond(c, 2);
+            let avant = self.fenetres();
+            clic();
+            let neuve = || self.fenetres().into_iter().find(|r| !avant.contains(r));
+            attend(3000, || neuve().is_some());
+            dors(500);
+            neuve()
+        }
+
+        /// Un écran s'en va, une épingle posée dessus et le choix d'une zone en cours.
+        /// `BREEZYSHOT_DEBRANCHE` : l'outil qui retire un écran virtuel.
+        fn debranche(&mut self) {
+            let (tous, outil) = (gel::ecrans(), std::env::var("BREEZYSHOT_DEBRANCHE"));
+            let (Some(e), Ok(outil), true) = (tous.last(), outil, tous.len() > 1) else {
+                return self.dit("aucun écran à débrancher");
+            };
+            (self.ecran, self.k) = (e.r, e.k);
+            let mire = Mire::en(e.r.x + 220, e.r.y + 180);
+            self.lance();
+            let posee = self.epingle_dans(&mire);
+            self.verifie(
+                "la capture s'épingle",
+                posee.is_some(),
+                format!("{posee:?}"),
+            );
+            touches(&[VK_CONTROL, VK_SHIFT, VIRTUAL_KEY(b'1' as u16)]);
+            attend(3000, || self.fenetres().contains(&e.r));
+            let _ = Command::new(outil).args(["enableidd", "0"]).status();
+            let ok = attend(8000, || gel::ecrans().len() < tous.len());
+            dors(2500);
+            let restent = gel::ecrans();
+            self.verifie("Windows retire l'écran", ok, format!("{restent:?}"));
+            let f = self.fenetres();
+            let vue = |r: &RectPx| {
+                let c = r.centre();
+                restent.iter().any(|e| e.r.contient(c.0, c.1))
+            };
+            let ok = !f.is_empty() && f.iter().all(vue);
+            self.verifie(
+                "tout revient sur les écrans qui restent",
+                ok,
+                format!("{f:?}"),
+            );
+            let e = restent[0];
+            (self.ecran, self.k) = (e.r, e.k);
+            self.photo("ecran-debranche");
+            souris(e.r.x + 5, e.r.y + 5);
+            dors(200);
+            let avant = sequence();
+            touches(&[VK_CONTROL, VK_SHIFT, VIRTUAL_KEY(b'2' as u16)]);
+            let i = self.image_copiee(avant).map(|i| (i.l as i32, i.h as i32));
+            let ok = i == Some((e.r.l, e.r.h));
+            self.verifie("une capture marche encore", ok, format!("{i:?}"));
+            self.arrete();
+            drop(mire);
         }
 
         /// La même épreuve pour deux versions de l'app : lancement, mémoire de tous ses

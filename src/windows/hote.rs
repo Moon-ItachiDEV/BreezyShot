@@ -630,9 +630,9 @@ impl Hote {
         let Some(w) = self.fenetres.get_mut(&f) else {
             return;
         };
-        if let Arrivee::Souris { relache, .. } = a {
-            // Lâché en plein mouvement, ce qu'on tire reste où on l'a lâché.
-            self.app.pointeur = if relache {
+        if let Arrivee::Souris { appui, relache, .. } = a {
+            // Pris ou lâché en plein mouvement : c'est là où était la souris qui compte.
+            self.app.pointeur = if appui || relache {
                 gel::pointeur_du_message()
             } else {
                 gel::pointeur()
@@ -654,6 +654,7 @@ impl Hote {
                     w.bouton = false;
                     let e = Entrees {
                         relache: true,
+                        perdu: true,
                         bouton: false,
                         ..self.entrees(f)
                     };

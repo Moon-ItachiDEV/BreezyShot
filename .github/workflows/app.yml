@@ -187,6 +187,7 @@ jobs:
           & ./deviceinstaller64.exe install usbmmidd.inf usbmmidd
           & ./deviceinstaller64.exe enableidd 1
           & ./deviceinstaller64.exe enableidd 1
+          "BREEZYSHOT_DEBRANCHE=$($o.FullName)" >> $env:GITHUB_ENV
           Pop-Location
           Start-Sleep 6
           DisplaySwitch.exe /extend
@@ -195,7 +196,7 @@ jobs:
       - name: Jouer l'app
         run: |
           New-Item -ItemType Directory -Force resultats | Out-Null
-          & app/examples/essai_windows.exe app/breezyshot.exe resultats ecrans
+          & app/examples/essai_windows.exe app/breezyshot.exe resultats ecrans debranche
       - name: Images des essais
         if: always()
         run: |

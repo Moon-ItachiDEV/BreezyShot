@@ -365,6 +365,9 @@ impl Editeur {
     pub fn sort(&mut self, s: Sortie) {
         self.suite.push_back(s);
     }
+    pub fn oublie_lecture(&mut self) {
+        self.suite.retain(|s| *s != Sortie::Texte);
+    }
     /// Plus rien à attendre : la réponse ne viendra pas.
     pub fn libere(&mut self) {
         (self.occupe, self.part) = (None, None);
@@ -399,7 +402,8 @@ impl Editeur {
         {
             self.h.finit();
         }
-        if self.occupe.is_none() {
+        // Une demande par passe : la suivante effacerait l'image de celle-ci.
+        if self.occupe.is_none() && !ui.msgs.iter().any(|m| matches!(m, Msg::Editeur(_))) {
             if let Some(s) = self.suite.pop_front() {
                 self.demande(ui, s);
             }
