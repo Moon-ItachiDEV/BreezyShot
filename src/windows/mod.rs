@@ -2,16 +2,24 @@
 
 mod clavier;
 pub mod copie;
+mod defile;
+mod dialogues;
+mod ecoute;
 mod ecriture;
 mod fenetre;
+mod film;
 pub mod gel;
 mod glisser;
 mod gpu;
 mod hote;
 mod icone;
+mod installe;
+mod lecture;
+mod mp4;
 mod peintre;
 pub mod registre;
 mod son;
+mod systeme;
 
 use crate::app::Ev;
 use crate::modele::action::Action;
@@ -181,9 +189,18 @@ impl Demande {
             "capture" => Demande::Capture(Action::de_cle(r)?),
             "fichier" => Demande::Fichier(PathBuf::from(r)),
             "quitte" => Demande::Quitte,
+            "desinstalle" => Demande::Desinstalle,
             _ => return None,
         })
     }
+}
+
+/// Ce que fait ce processus : l'app, ou la fenêtre qui l'installe ou la retire.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Role {
+    App,
+    Installe,
+    Retire,
 }
 
 pub fn lance() {
@@ -195,13 +212,15 @@ pub fn lance() {
     }
     let args: Vec<String> = std::env::args().skip(1).collect();
     let demande = Demande::lit(&args);
-    if hote::confie(&demande) {
+    let role = match demande {
+        Demande::Desinstalle => Role::Retire,
+        _ if installe::est_l_app() => Role::App,
+        _ => Role::Installe,
+    };
+    if hote::confie(role, &demande) || demande == Demande::Quitte {
         return;
     }
-    if demande == Demande::Quitte {
-        return;
-    }
-    if let Err(e) = hote::vit(demande) {
+    if let Err(e) = hote::vit(role, demande) {
         crate::journal::note(&format!("arret : {e}"));
         boite(&format!("BreezyShot n'a pas pu démarrer.\n{}", e.message()));
     }

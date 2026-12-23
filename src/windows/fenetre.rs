@@ -130,7 +130,10 @@ impl Fenetre {
     pub fn new(g: &Gpu, f: Fen, pose: Pose, parent: Option<HWND>) -> Res<Fenetre> {
         unsafe {
             let m = GetModuleHandleW(None)?;
-            let (style, ex) = styles(pose.genre);
+            let (mut style, ex) = styles(pose.genre);
+            if pose.genre == Genre::Cadre && pose.min.is_none() {
+                style &= !WS_MAXIMIZEBOX;
+            }
             let q = entiere(&pose.r, pose.k, pose.genre);
             let titre = large(pose.titre);
             let hwnd = CreateWindowExW(
@@ -607,7 +610,12 @@ fn touche_cadre(h: HWND, f: Fen, l: LPARAM) -> u32 {
     unsafe {
         let d = DefWindowProcW(h, WM_NCHITTEST, WPARAM(0), l).0 as u32;
         if d != HTCLIENT {
-            return d;
+            // Une fenêtre sans taille minimale garde la sienne.
+            return if hote::mini_de(f).is_some() {
+                d
+            } else {
+                HTBORDER
+            };
         }
     }
     let r = contenu(h);
@@ -616,7 +624,8 @@ fn touche_cadre(h: HWND, f: Fen, l: LPARAM) -> u32 {
         ((l.0 & 0xFFFF) as i16) as i32 - r.x,
         (((l.0 >> 16) & 0xFFFF) as i16) as i32 - r.y,
     );
-    if !unsafe { IsZoomed(h) }.as_bool()
+    if hote::mini_de(f).is_some()
+        && !unsafe { IsZoomed(h) }.as_bool()
         && unsafe { GetWindowLongW(h, GWL_STYLE) } as u32 & WS_THICKFRAME.0 != 0
     {
         let b = (6.0 * k) as i32;

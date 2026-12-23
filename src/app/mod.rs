@@ -711,7 +711,7 @@ impl App {
             .clone()
             .unwrap_or_else(|| self.dossier_images())
     }
-    fn nom_fichier(&self, ms: i64) -> String {
+    pub fn nom_fichier(&self, ms: i64) -> String {
         crate::modele::fichiers::nom(&self.reglages.nom, &Date::ici(ms))
     }
     fn maintenant(&self) -> i64 {

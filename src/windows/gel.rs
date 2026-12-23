@@ -183,19 +183,24 @@ pub fn sortie(g: &Gpu, r: &RectPx) -> Option<IDXGIOutput1> {
         if de_rect(&d.DesktopCoordinates) != *r {
             continue;
         }
-        if d.Rotation != DXGI_MODE_ROTATION_IDENTITY && d.Rotation != DXGI_MODE_ROTATION_UNSPECIFIED
-        {
-            return None;
-        }
-        if let Ok(s6) = s.cast::<IDXGIOutput6>() {
-            let d = unsafe { s6.GetDesc1() }.ok()?;
-            if d.ColorSpace == DXGI_COLOR_SPACE_RGB_FULL_G2084_NONE_P2020 {
-                return None;
-            }
-        }
-        return s.cast().ok();
+        return telle_quelle(&s);
     }
     None
+}
+
+/// Un écran tourné ou HDR n'arrive pas tel qu'on le voit : Windows s'en charge alors.
+pub fn telle_quelle(s: &IDXGIOutput) -> Option<IDXGIOutput1> {
+    let d = unsafe { s.GetDesc() }.ok()?;
+    if d.Rotation != DXGI_MODE_ROTATION_IDENTITY && d.Rotation != DXGI_MODE_ROTATION_UNSPECIFIED {
+        return None;
+    }
+    if let Ok(s6) = s.cast::<IDXGIOutput6>() {
+        let d = unsafe { s6.GetDesc1() }.ok()?;
+        if d.ColorSpace == DXGI_COLOR_SPACE_RGB_FULL_G2084_NONE_P2020 {
+            return None;
+        }
+    }
+    s.cast().ok()
 }
 
 /// Une copie à nous de ce que l'écran montre à cet instant.
@@ -276,19 +281,24 @@ pub fn lit(g: &Gpu, t: &ID3D11Texture2D, l: u32, h: u32) -> Res<Pixels> {
         let mut m = D3D11_MAPPED_SUBRESOURCE::default();
         g.ctx.Map(&s, 0, D3D11_MAP_READ, 0, Some(&mut m))?;
         let mut p = Pixels::new(l, h);
-        let pas = p.pas();
-        let src = m.pData as usize;
-        let ecart = m.RowPitch as usize;
-        en_parallele(&mut p.o, pas, |y0, o| {
-            for (n, d) in o.chunks_exact_mut(pas).enumerate() {
-                // La ligne vient de la texture projetée, longue d'au moins `pas` octets.
-                let s = std::slice::from_raw_parts((src + (y0 + n) * ecart) as *const u8, pas);
-                opaque(s, d);
-            }
-        });
+        recopie(m.pData as *const u8, m.RowPitch as usize, &mut p);
         g.ctx.Unmap(&s, 0);
         Ok(p)
     }
+}
+
+/// Les lignes d'une texture projetée, espacées de `ecart` octets, rendues opaques.
+pub fn recopie(src: *const u8, ecart: usize, p: &mut Pixels) {
+    let pas = p.pas();
+    let src = src as usize;
+    en_parallele(&mut p.o, pas, |y0, o| {
+        for (n, d) in o.chunks_exact_mut(pas).enumerate() {
+            // Chaque ligne de la texture fait au moins `pas` octets.
+            let s =
+                unsafe { std::slice::from_raw_parts((src + (y0 + n) * ecart) as *const u8, pas) };
+            opaque(s, d);
+        }
+    });
 }
 
 fn opaque(s: &[u8], d: &mut [u8]) {
@@ -450,24 +460,43 @@ pub struct Demande {
     pub jeton: u32,
     pub ecrans: Vec<Ecran>,
     pub pointeur: bool,
+    /// Cacher les icônes du bureau le temps de l'image.
+    pub icones: bool,
     pub recue: Instant,
 }
 
 /// Fige chaque écran sur son propre fil. L'image part dès qu'elle est sur la carte, ses
 /// pixels suivent.
 pub fn fige(g: &Gpu, d: Demande) {
+    if !d.icones {
+        drop(ecran_par_ecran(g, d));
+        return;
+    }
+    let g = g.clone();
+    std::thread::spawn(move || {
+        let caches = super::systeme::sans_icones();
+        for f in ecran_par_ecran(&g, d) {
+            let _ = f.join();
+        }
+        drop(caches);
+    });
+}
+
+fn ecran_par_ecran(g: &Gpu, d: Demande) -> Vec<std::thread::JoinHandle<()>> {
     let f = Arc::new(fenetres());
     let n = d.ecrans.len();
+    let mut fils = Vec::new();
     for e in d.ecrans {
         let (g, f) = (g.clone(), f.clone());
         let (jeton, avec, recue) = (d.jeton, d.pointeur, d.recue);
-        std::thread::spawn(move || {
+        fils.push(std::thread::spawn(move || {
             let ok = un(&g, jeton, e, cibles(&e, &f), avec, recue);
             if !ok && n == 1 {
                 interne(Interne::Ev(Ev::GelRate(jeton)));
             }
-        });
+        }));
     }
+    fils
 }
 
 fn un(g: &Gpu, jeton: u32, e: Ecran, cibles: Vec<Cible>, pointeur: bool, recue: Instant) -> bool {

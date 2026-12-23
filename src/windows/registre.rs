@@ -8,6 +8,17 @@ use windows::Win32::System::Registry::*;
 pub const MACHINE: HKEY = HKEY_LOCAL_MACHINE;
 pub const UTILISATEUR: HKEY = HKEY_CURRENT_USER;
 
+/// Vraie clé de l'utilisateur, ou sa copie dans la racine d'essai.
+pub fn a_nous(cle: &str) -> String {
+    match super::dossier_essai() {
+        Some(d) => {
+            let nom = d.file_name().unwrap_or_default().to_string_lossy();
+            format!(r"Software\BreezyShot-essais\{nom}\{cle}")
+        }
+        None => cle.into(),
+    }
+}
+
 pub fn lit_texte(racine: HKEY, cle: &str, nom: &str) -> Option<String> {
     let (cle, nom) = (large(cle), large(nom));
     let mut n = 0u32;
@@ -51,6 +62,25 @@ pub fn lit_nombre(racine: HKEY, cle: &str, nom: &str) -> Option<u32> {
         )
     };
     (r == ERROR_SUCCESS).then_some(v)
+}
+
+pub fn lit_octets(racine: HKEY, cle: &str, nom: &str) -> Option<Vec<u8>> {
+    let (cle, nom) = (large(cle), large(nom));
+    let mut o = vec![0u8; 256];
+    let mut n = o.len() as u32;
+    let r = unsafe {
+        RegGetValueW(
+            racine,
+            PCWSTR(cle.as_ptr()),
+            PCWSTR(nom.as_ptr()),
+            RRF_RT_REG_BINARY,
+            None,
+            Some(o.as_mut_ptr().cast()),
+            Some(&mut n),
+        )
+    };
+    o.truncate(n as usize);
+    (r == ERROR_SUCCESS).then_some(o)
 }
 
 fn ecrit(cle: &str, nom: &str, genre: REG_VALUE_TYPE, o: &[u8]) -> bool {

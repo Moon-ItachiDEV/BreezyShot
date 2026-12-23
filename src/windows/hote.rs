@@ -2,12 +2,16 @@
 //! et dessine les fenêtres qui ont changé, au rythme de l'écran.
 
 use super::clavier::{self, ID_ECHAP, ID_IMPR};
+use super::defile::Defile;
 use super::ecriture::Ecriture;
 use super::fenetre::{self, Arrivee, Fenetre};
+use super::film::{self, Film};
 use super::gpu::{Gpu, Surface};
 use super::peintre::Peintre;
 use super::*;
-use crate::app::{App, Effet, Ev, Fen, Genre, Pour, Systeme};
+use crate::app::{
+    App, Effet, Ev, EvDefile, EvFilm, Fen, Genre, OrdreDefile, OrdreFilm, Pour, Systeme,
+};
 use crate::geo::{Pt, Rect};
 use crate::ui::{Curseur, Entrees, Touche};
 use std::cell::{Cell, RefCell};
@@ -101,17 +105,64 @@ pub fn tourne() {
 
 const CLASSE: PCWSTR = w!("BreezyShotCentre");
 
-fn nom_unique() -> String {
-    match dossier_essai() {
+fn nom_unique(role: Role) -> String {
+    let nom = match dossier_essai() {
         Some(d) => format!("BreezyShot-essai-{:x}", crate::ui::id(d)),
         None => "BreezyShot-1".into(),
+    };
+    match role {
+        Role::App => nom,
+        _ => format!("{nom}-installateur"),
     }
 }
 
-/// Donne la demande à l'app déjà lancée. Vrai si elle l'a prise.
-pub fn confie(d: &Demande) -> bool {
+/// Envoie une demande à une autre fenêtre de l'app.
+unsafe fn envoie(h: HWND, d: &Demande) {
+    let mut p = 0;
     unsafe {
-        let nom = large(&nom_unique());
+        GetWindowThreadProcessId(h, Some(&mut p));
+        let _ = AllowSetForegroundWindow(p);
+        let t: Vec<u16> = d.ecrit().encode_utf16().collect();
+        let c = COPYDATASTRUCT {
+            dwData: DEMANDE,
+            cbData: (t.len() * 2) as u32,
+            lpData: t.as_ptr() as *mut _,
+        };
+        let mut r = 0;
+        let c = LPARAM(&c as *const _ as isize);
+        SendMessageTimeoutW(
+            h,
+            WM_COPYDATA,
+            WPARAM(0),
+            c,
+            SMTO_ABORTIFHUNG,
+            3000,
+            Some(&mut r),
+        );
+    }
+}
+
+/// Demande à l'app ouverte de se fermer, et attend qu'elle le soit.
+pub fn ferme_l_app(max: std::time::Duration) -> Result<(), String> {
+    let nom = large(&nom_unique(Role::App));
+    let debut = Instant::now();
+    let mut dit = false;
+    while let Ok(h) = unsafe { FindWindowW(CLASSE, PCWSTR(nom.as_ptr())) } {
+        if !std::mem::replace(&mut dit, true) {
+            unsafe { envoie(h, &Demande::Quitte) };
+        }
+        if debut.elapsed() > max {
+            return Err("BreezyShot est encore ouvert. Fermez-le, puis réessayez.".into());
+        }
+        std::thread::sleep(std::time::Duration::from_millis(50));
+    }
+    Ok(())
+}
+
+/// Donne la demande à l'app déjà lancée. Vrai si elle l'a prise.
+pub fn confie(role: Role, d: &Demande) -> bool {
+    unsafe {
+        let nom = large(&nom_unique(role));
         let premier = match CreateMutexW(None, false, PCWSTR(nom.as_ptr())) {
             // Jamais refermé : Windows le rend à la fin du processus.
             Ok(_) => GetLastError() != ERROR_ALREADY_EXISTS,
@@ -123,26 +174,7 @@ pub fn confie(d: &Demande) -> bool {
         let debut = Instant::now();
         loop {
             if let Ok(h) = FindWindowW(CLASSE, PCWSTR(nom.as_ptr())) {
-                let mut p = 0;
-                GetWindowThreadProcessId(h, Some(&mut p));
-                let _ = AllowSetForegroundWindow(p);
-                let t: Vec<u16> = d.ecrit().encode_utf16().collect();
-                let c = COPYDATASTRUCT {
-                    dwData: DEMANDE,
-                    cbData: (t.len() * 2) as u32,
-                    lpData: t.as_ptr() as *mut _,
-                };
-                let mut r = 0;
-                let c = LPARAM(&c as *const _ as isize);
-                SendMessageTimeoutW(
-                    h,
-                    WM_COPYDATA,
-                    WPARAM(0),
-                    c,
-                    SMTO_ABORTIFHUNG,
-                    3000,
-                    Some(&mut r),
-                );
+                envoie(h, d);
                 return true;
             }
             if debut.elapsed().as_secs() >= 4 {
@@ -156,6 +188,7 @@ pub fn confie(d: &Demande) -> bool {
 // ---------------------------------------------------------------- l'hôte
 
 struct Hote {
+    role: Role,
     app: App,
     gpu: Gpu,
     peintre: Peintre,
@@ -169,6 +202,8 @@ struct Hote {
     recue: Instant,
     cadence: Arc<Cadence>,
     echap: bool,
+    film: Option<Film>,
+    defile: Option<Defile>,
 }
 
 /// Un fil attend chaque image affichée par Windows, seulement quand quelque chose bouge.
@@ -238,7 +273,7 @@ pub fn systeme() -> Systeme {
     }
 }
 
-pub fn vit(demande: Demande) -> Res<()> {
+pub fn vit(role: Role, demande: Demande) -> Res<()> {
     let depart = Instant::now();
     unsafe {
         let _ = OleInitialize(None);
@@ -252,7 +287,7 @@ pub fn vit(demande: Demande) -> Res<()> {
             ..Default::default()
         };
         RegisterClassExW(&c);
-        let nom = large(&nom_unique());
+        let nom = large(&nom_unique(role));
         let titre = PCWSTR(nom.as_ptr());
         let centre = CreateWindowExW(
             WS_EX_TOOLWINDOW,
@@ -271,6 +306,7 @@ pub fn vit(demande: Demande) -> Res<()> {
         CENTRE.store(centre.0 as isize, Ordering::Release);
         BARRE_DES_TACHES.set(RegisterWindowMessageW(w!("TaskbarCreated")));
 
+        let _ = crate::modele::temps::ICI.set(systeme::heure_d_ici);
         let d = dossiers();
         crate::journal::ouvre(&d.journal());
         let gpu = Gpu::new()?;
@@ -286,6 +322,7 @@ pub fn vit(demande: Demande) -> Res<()> {
             depart.elapsed().as_millis()
         ));
         let mut h = Hote {
+            role,
             app,
             gpu,
             peintre,
@@ -298,12 +335,25 @@ pub fn vit(demande: Demande) -> Res<()> {
             recue: Instant::now(),
             cadence,
             echap: false,
+            film: None,
+            defile: None,
         };
         h.app.temps = h.temps();
-        h.app.demarre();
+        if role == Role::App {
+            h.app.demarre();
+            let films = h.app.dossier_films();
+            std::thread::spawn(move || {
+                systeme::rend_icones_oubliees();
+                film::menage(&films);
+            });
+        } else {
+            h.app.ouvre_installateur(role == Role::Retire);
+        }
         HOTE.with(|x| *x.borrow_mut() = Some(h));
-        icone::pose(centre);
-        interne(Interne::Demande(demande));
+        if role == Role::App {
+            icone::pose(centre);
+            interne(Interne::Demande(demande));
+        }
         tourne();
         let mut m = MSG::default();
         while GetMessageW(&mut m, None, 0, 0).0 > 0 {
@@ -348,15 +398,7 @@ unsafe extern "system" fn procedure(h: HWND, m: u32, w: WPARAM, l: LPARAM) -> LR
             let i = w.0 as i32;
             match i {
                 ID_ECHAP => interne(Interne::Ev(Ev::Echap)),
-                ID_IMPR => {
-                    HOTE.with(|x| {
-                        if let Ok(x) = x.try_borrow() {
-                            if let Some(x) = x.as_ref() {
-                                interne(Interne::Ev(Ev::Action(x.app.reglages.impr_ecran)));
-                            }
-                        }
-                    });
-                }
+                ID_IMPR => interne(Interne::Ev(Ev::ToucheImpr)),
                 i => {
                     if let Some(a) = clavier::action(i) {
                         interne(Interne::Ev(Ev::Action(a)));
@@ -401,6 +443,14 @@ unsafe extern "system" fn procedure(h: HWND, m: u32, w: WPARAM, l: LPARAM) -> LR
             interne(Interne::Ev(Ev::Ecrans(gel::ecrans())));
         }
         WM_QUERYENDSESSION => return LRESULT(1),
+        WM_ENDSESSION if w.0 != 0 => {
+            // La session se ferme : un film en cours est d'abord terminé.
+            let f = HOTE.with(|x| {
+                let mut x = x.try_borrow_mut().ok()?;
+                x.as_mut().and_then(|x| x.film.take())
+            });
+            drop(f);
+        }
         WM_DESTROY => unsafe { PostQuitMessage(0) },
         m if m != 0 && m == BARRE_DES_TACHES.get() => {
             icone::pose(h);
@@ -450,9 +500,16 @@ impl Hote {
     fn interne(&mut self, i: Interne) {
         match i {
             Interne::Ev(ev) => {
-                if matches!(ev, Ev::Action(_)) {
+                if matches!(ev, Ev::Action(_) | Ev::ToucheImpr) {
                     self.recue = Instant::now();
                     self.app.pointeur = gel::pointeur();
+                }
+                // Le moteur a fini : son fil s'arrête.
+                if matches!(ev, Ev::Film(EvFilm::Fini(_) | EvFilm::Rate(_))) {
+                    self.film = None;
+                }
+                if matches!(ev, Ev::Defile(EvDefile::Fini(_))) {
+                    self.defile = None;
                 }
                 self.app.recoit(ev);
             }
@@ -469,6 +526,9 @@ impl Hote {
                     .recoit(Ev::Copie(pour, Err("Le presse-papiers est occupé.".into()))),
                 Err(e) => self.app.recoit(Ev::Copie(pour, Err(e))),
             },
+            Interne::Demande(_) if self.role != Role::App => {
+                self.effet(Effet::Devant(Fen::Installateur));
+            }
             Interne::Demande(d) => {
                 self.recue = Instant::now();
                 self.app.pointeur = gel::pointeur();
@@ -515,6 +575,9 @@ impl Hote {
         let Some(w) = self.fenetres.get_mut(&f) else {
             return;
         };
+        if matches!(a, Arrivee::Souris { .. }) {
+            self.app.pointeur = gel::pointeur();
+        }
         match a {
             Arrivee::Souris {
                 en,
@@ -855,13 +918,13 @@ impl Hote {
                     .filter(|e| seul.is_none_or(|s| s == e.num))
                     .copied()
                     .collect();
-                let _ = icones;
                 gel::fige(
                     &self.gpu,
                     gel::Demande {
                         jeton,
                         ecrans,
                         pointeur,
+                        icones,
                         recue: self.recue,
                     },
                 );
@@ -927,9 +990,94 @@ impl Hote {
             }
             Effet::Ouvrir(t) => ouvre(&t),
             Effet::Montrer(p) => montre(&p),
+            Effet::Rendu(e, cmds, l, h) => {
+                let i = self.peintre.en_pixels(&cmds, l, h, None);
+                if let Err(e) = &i {
+                    crate::journal::note(&format!("rendu {l}x{h} {:08x}", e.code().0));
+                }
+                self.app.recoit(Ev::Rendu(e, i.ok().map(|p| p.partage())));
+            }
+            Effet::ChoisitDossier { film, depart } => {
+                let h = self.devant();
+                self.modales.push_back(Box::new(move || {
+                    let d = dialogues::dossier(h, &depart);
+                    interne(Interne::Ev(Ev::Dossier(film, d)));
+                }));
+            }
+            Effet::EnregistreSous {
+                dossier,
+                nom,
+                format,
+            } => {
+                let h = self.devant();
+                self.modales.push_back(Box::new(move || {
+                    let c = dialogues::sous(h, &dossier, &nom, format);
+                    interne(Interne::Ev(Ev::Sous(c)));
+                }));
+            }
+            Effet::Constate => {
+                self.impr_ecran(None);
+                self.demarrage(None);
+            }
+            Effet::ImprEcran(oui) => self.impr_ecran(Some(oui)),
+            Effet::Demarrage(oui) => self.demarrage(Some(oui)),
+            Effet::Lit(jeton, i) => {
+                std::thread::spawn(move || {
+                    let r = std::panic::catch_unwind(|| lecture::lit(&i))
+                        .unwrap_or_else(|_| Err("La lecture s'est arrêtée.".into()));
+                    interne(Interne::Ev(Ev::Lu(jeton, r)));
+                });
+            }
+            Effet::Film(OrdreFilm::Prepare(d)) => {
+                let nom = self.app.nom_fichier(crate::modele::temps::maintenant());
+                self.film = Some(Film::prepare(d, self.app.dossier_films(), nom));
+            }
+            Effet::Film(OrdreFilm::Jette) => {
+                if let Some(f) = self.film.take() {
+                    f.dit(OrdreFilm::Jette);
+                    std::thread::spawn(move || drop(f));
+                }
+            }
+            Effet::Film(o) => {
+                if let Some(f) = &self.film {
+                    f.dit(o);
+                }
+            }
+            Effet::Defile(OrdreDefile::Part { zone, hwnd }) => {
+                self.defile = Some(Defile::new(zone, hwnd));
+            }
+            Effet::Defile(OrdreDefile::Termine) => {
+                if let Some(d) = &self.defile {
+                    d.dit(OrdreDefile::Termine);
+                }
+            }
+            Effet::Defile(OrdreDefile::Jette) => {
+                if let Some(d) = self.defile.take() {
+                    std::thread::spawn(move || drop(d));
+                }
+            }
+            Effet::Installe { retire } => installe::lance(retire),
+            Effet::Lance { capture } => installe::ouvre(capture),
             Effet::Quitte => unsafe { PostQuitMessage(0) },
-            _ => {}
         }
+    }
+
+    fn impr_ecran(&mut self, voulu: Option<bool>) {
+        let a_nous = systeme::impr_ecran(self.centre, voulu);
+        self.app.recoit(Ev::ImprEcran { a_nous, voulu });
+    }
+    fn demarrage(&mut self, voulu: Option<bool>) {
+        let oui = systeme::demarrage(voulu);
+        self.app.recoit(Ev::Demarrage { oui, voulu });
+    }
+
+    /// Notre fenêtre en main : les dialogues de Windows s'ouvrent au-dessus d'elle.
+    fn devant(&self) -> Option<HWND> {
+        let d = unsafe { GetForegroundWindow() };
+        self.fenetres
+            .values()
+            .find(|w| w.est(d) && w.pose.genre == Genre::Cadre)
+            .map(|w| w.hwnd)
     }
 
     fn rend_clavier(&mut self) {

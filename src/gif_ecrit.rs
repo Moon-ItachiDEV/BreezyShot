@@ -3,84 +3,176 @@
 use crate::geo::RectPx;
 use crate::pixels::Pixels;
 use std::borrow::Cow;
+use std::collections::BTreeMap;
 use std::collections::HashMap;
 use std::io::Write;
+use std::sync::atomic::{AtomicU32, Ordering};
+use std::sync::mpsc::{channel, sync_channel, Receiver, SyncSender};
+use std::sync::{Arc, Mutex};
+use std::thread::JoinHandle;
 
 /// Indice réservé aux pixels qui ne changent pas.
 const VIDE: u8 = 255;
 const COULEURS: usize = 255;
 
-pub struct EcritGif<W: Write> {
-    sortie: gif::Encoder<W>,
-    vue: Option<Pixels>,
-    attente: Option<gif::Frame<'static>>,
-    /// Centièmes de seconde écoulés depuis l'image en attente.
-    duree: u32,
+/// Une image prête : son rang, l'instant où elle se montre (en centièmes), ses pixels codés.
+type Prete = (u64, u32, gif::Frame<'static>);
+
+struct Tache {
+    rang: u64,
+    t: u32,
+    avant: Option<Arc<Pixels>>,
+    image: Arc<Pixels>,
+    r: RectPx,
 }
 
-impl<W: Write> EcritGif<W> {
-    pub fn new(w: W, l: u32, h: u32) -> Result<EcritGif<W>, String> {
-        let mut sortie =
+/// Un GIF qui s'écrit pendant que l'on filme : plusieurs fils codent, un seul écrit.
+pub struct FilmGif<W: Write + Send + 'static> {
+    taches: Option<SyncSender<Tache>>,
+    ouvriers: Vec<JoinHandle<()>>,
+    ecrivain: JoinHandle<Result<W, String>>,
+    fin: Arc<AtomicU32>,
+    derniere: Option<Arc<Pixels>>,
+    rang: u64,
+}
+
+impl<W: Write + Send + 'static> FilmGif<W> {
+    pub fn new(w: W, l: u32, h: u32) -> Result<FilmGif<W>, String> {
+        let mut g =
             gif::Encoder::new(w, l.min(65_535) as u16, h.min(65_535) as u16, &[]).map_err(dit)?;
-        sortie.set_repeat(gif::Repeat::Infinite).map_err(dit)?;
-        Ok(EcritGif {
-            sortie,
-            vue: None,
-            attente: None,
-            duree: 0,
+        g.set_repeat(gif::Repeat::Infinite).map_err(dit)?;
+        let n = std::thread::available_parallelism()
+            .map(|n| n.get())
+            .unwrap_or(2)
+            .saturating_sub(1)
+            .clamp(1, 6);
+        let (taches, a_faire) = sync_channel::<Tache>(n + 2);
+        let (pretes, recues) = channel::<Prete>();
+        let a_faire = Arc::new(Mutex::new(a_faire));
+        let ouvriers = (0..n)
+            .map(|_| {
+                let (a_faire, pretes) = (a_faire.clone(), pretes.clone());
+                std::thread::spawn(move || loop {
+                    let t = match a_faire.lock() {
+                        Ok(f) => f.recv(),
+                        Err(_) => return,
+                    };
+                    let Ok(t) = t else { return };
+                    let mut f = trame(t.avant.as_deref(), &t.image, t.r);
+                    f.make_lzw_pre_encoded();
+                    if pretes.send((t.rang, t.t, f)).is_err() {
+                        return;
+                    }
+                })
+            })
+            .collect();
+        let fin = Arc::new(AtomicU32::new(0));
+        let f = fin.clone();
+        let ecrivain = std::thread::spawn(move || ecrit(g, recues, &f));
+        Ok(FilmGif {
+            taches: Some(taches),
+            ouvriers,
+            ecrivain,
+            fin,
+            derniere: None,
+            rang: 0,
         })
     }
 
-    /// Le temps passe sur l'image en place.
-    pub fn attend(&mut self, centiemes: u32) {
-        self.duree += centiemes;
-    }
-
-    pub fn image(&mut self, p: Pixels) -> Result<(), String> {
-        let r = match &self.vue {
+    /// Faux si les fils sont débordés ou si l'image n'a pas changé : elle est passée.
+    pub fn image(&mut self, t: u32, p: Pixels) -> bool {
+        let r = match &self.derniere {
             Some(v) => match change(v, &p) {
                 Some(r) => r,
-                None => return Ok(()),
+                None => return false,
             },
             None => p.cadre(),
         };
-        self.pose_attente()?;
-        let mut f = trame(self.vue.as_ref(), &p, r);
-        f.make_lzw_pre_encoded();
-        self.attente = Some(f);
-        self.vue = Some(p);
-        Ok(())
-    }
-
-    fn pose_attente(&mut self) -> Result<(), String> {
-        let Some(mut f) = self.attente.take() else {
-            return Ok(());
+        let p = Arc::new(p);
+        let tache = Tache {
+            rang: self.rang,
+            t,
+            avant: self.derniere.clone(),
+            image: p.clone(),
+            r,
         };
-        // Sous deux centièmes, les navigateurs ralentissent tout.
-        let mut d = std::mem::take(&mut self.duree).max(2);
-        f.delay = d.min(65_535) as u16;
-        self.sortie.write_lzw_pre_encoded_frame(&f).map_err(dit)?;
-        while d > 65_535 {
-            d -= 65_535;
-            let mut g = gif::Frame {
-                width: 1,
-                height: 1,
-                buffer: Cow::Owned(vec![0]),
-                transparent: Some(0),
-                palette: Some(vec![0; 6]),
-                delay: d.min(65_535) as u16,
-                ..Default::default()
-            };
-            g.make_lzw_pre_encoded();
-            self.sortie.write_lzw_pre_encoded_frame(&g).map_err(dit)?;
+        let Some(vers) = &self.taches else {
+            return false;
+        };
+        // La première compte toujours.
+        let ok = if self.rang == 0 {
+            vers.send(tache).is_ok()
+        } else {
+            vers.try_send(tache).is_ok()
+        };
+        if ok {
+            self.rang += 1;
+            self.derniere = Some(p);
         }
-        Ok(())
+        ok
     }
 
-    pub fn finit(mut self) -> Result<W, String> {
-        self.pose_attente()?;
-        self.sortie.into_inner().map_err(dit)
+    /// Le disque a refusé : inutile de continuer.
+    pub fn rate(&self) -> bool {
+        self.ecrivain.is_finished()
     }
+
+    pub fn finit(mut self, t: u32) -> Result<W, String> {
+        self.fin.store(t, Ordering::Release);
+        self.taches = None;
+        for o in self.ouvriers.drain(..) {
+            let _ = o.join();
+        }
+        self.ecrivain
+            .join()
+            .unwrap_or_else(|_| Err("Une erreur inattendue est survenue.".into()))
+    }
+}
+
+fn ecrit<W: Write>(
+    mut g: gif::Encoder<W>,
+    recues: Receiver<Prete>,
+    fin: &AtomicU32,
+) -> Result<W, String> {
+    let mut en_avance: BTreeMap<u64, (u32, gif::Frame)> = BTreeMap::new();
+    let mut attendu = 0;
+    let mut tenue: Option<(u32, gif::Frame)> = None;
+    for (rang, t, f) in recues {
+        en_avance.insert(rang, (t, f));
+        while let Some((t, f)) = en_avance.remove(&attendu) {
+            attendu += 1;
+            if let Some((de, f)) = tenue.take() {
+                montre(&mut g, f, t.saturating_sub(de))?;
+            }
+            tenue = Some((t, f));
+        }
+    }
+    if let Some((de, f)) = tenue {
+        montre(&mut g, f, fin.load(Ordering::Acquire).saturating_sub(de))?;
+    }
+    g.into_inner().map_err(dit)
+}
+
+fn montre<W: Write>(g: &mut gif::Encoder<W>, mut f: gif::Frame, d: u32) -> Result<(), String> {
+    // Sous deux centièmes, les navigateurs ralentissent tout.
+    let mut d = d.max(2);
+    f.delay = d.min(65_535) as u16;
+    g.write_lzw_pre_encoded_frame(&f).map_err(dit)?;
+    while d > 65_535 {
+        d -= 65_535;
+        let mut v = gif::Frame {
+            width: 1,
+            height: 1,
+            buffer: Cow::Owned(vec![0]),
+            transparent: Some(0),
+            palette: Some(vec![0; 6]),
+            delay: d.min(65_535) as u16,
+            ..Default::default()
+        };
+        v.make_lzw_pre_encoded();
+        g.write_lzw_pre_encoded_frame(&v).map_err(dit)?;
+    }
+    Ok(())
 }
 
 fn dit(e: gif::EncodingError) -> String {
@@ -339,16 +431,30 @@ mod tests {
         let a = Pixels::uni(120, 80, hex(0x336699));
         let mut b = a.clone();
         b.colle(&Pixels::uni(20, 10, hex(0xFFCC00)), 30, 40);
-        let mut e = EcritGif::new(Vec::new(), 120, 80).unwrap();
-        e.image(a.clone()).unwrap();
-        e.attend(7);
-        e.image(a.clone()).unwrap();
-        e.attend(7);
-        e.image(b.clone()).unwrap();
-        e.attend(20);
-        let v = relit(&e.finit().unwrap());
+        let mut e = FilmGif::new(Vec::new(), 120, 80).unwrap();
+        assert!(e.image(0, a.clone()));
+        assert!(!e.image(7, a.clone()));
+        assert!(e.image(14, b.clone()));
+        let v = relit(&e.finit(34).unwrap());
         assert_eq!(v.iter().map(|x| x.0).collect::<Vec<_>>(), [14, 20]);
         assert!(v[0].1.o == a.o && v[1].1.o == b.o);
+    }
+
+    #[test]
+    fn beaucoup_d_images_restent_en_ordre() {
+        let mut e = FilmGif::new(Vec::new(), 200, 60).unwrap();
+        let mut faites = Vec::new();
+        for i in 0..40u32 {
+            let mut p = Pixels::uni(200, 60, hex(0xFFFFFF));
+            p.colle(&Pixels::uni(12, 12, hex(0x10 * i)), i as i32 * 4, 20);
+            while !e.image(i * 7, p.clone()) {
+                std::thread::sleep(std::time::Duration::from_millis(1));
+            }
+            faites.push(p);
+        }
+        let v = relit(&e.finit(40 * 7).unwrap());
+        assert_eq!(v.len(), 40);
+        assert!(v.iter().zip(&faites).all(|(a, b)| a.0 == 7 && a.1.o == b.o));
     }
 
     #[test]
@@ -358,10 +464,9 @@ mod tests {
             let (x, y) = (i % 256, i / 256);
             c.copy_from_slice(&[x as u8, (y * 255 / 200) as u8, (255 - x) as u8, 255]);
         }
-        let mut e = EcritGif::new(Vec::new(), 256, 200).unwrap();
-        e.image(p.clone()).unwrap();
-        e.attend(5);
-        let v = relit(&e.finit().unwrap());
+        let mut e = FilmGif::new(Vec::new(), 256, 200).unwrap();
+        e.image(0, p.clone());
+        let v = relit(&e.finit(5).unwrap());
         let ecart: u64 = v[0]
             .1
             .o

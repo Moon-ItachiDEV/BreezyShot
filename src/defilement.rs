@@ -14,27 +14,47 @@ const ECART_MAX: u8 = 24;
 /// Empreinte d'une ligne : clarté moyenne par case, puis son relief.
 type Ligne = [u8; CASES * 2];
 
+/// Partage des calculs entre quelques fils.
+fn partage<T: Send>(v: &mut [T], f: impl Fn(usize, &mut T) + Sync) {
+    let fils = std::thread::available_parallelism()
+        .map(|n| n.get())
+        .unwrap_or(1)
+        .min(4);
+    let part = v.len().div_ceil(fils).max(1);
+    std::thread::scope(|s| {
+        for (i, bloc) in v.chunks_mut(part).enumerate() {
+            let f = &f;
+            s.spawn(move || {
+                for (j, x) in bloc.iter_mut().enumerate() {
+                    f(i * part + j, x);
+                }
+            });
+        }
+    });
+}
+
+/// Pixels couverts par une case.
+fn bornes(c: usize, l: usize) -> (usize, usize) {
+    let a = (c * l / CASES).min(l - 1);
+    (a, ((c + 1) * l / CASES).clamp(a + 1, l))
+}
+
 fn empreinte(p: &Pixels) -> Vec<Ligne> {
     let l = p.l as usize;
     let mut v = vec![[0u8; CASES * 2]; p.h as usize];
-    crate::pixels::en_parallele(&mut v, 64, |i, lignes| {
-        let mut gris = vec![0u8; l];
-        for (n, o) in lignes.iter_mut().enumerate() {
-            let src = p.ligne((i * 64 + n) as u32);
-            for (g, q) in gris.iter_mut().zip(src.chunks_exact(4)) {
-                *g = ((q[0] as u16 + 2 * q[1] as u16 + q[2] as u16) >> 2) as u8;
-            }
-            for c in 0..CASES {
-                let (a, b) = (
-                    c * l / CASES,
-                    ((c + 1) * l / CASES).max(c * l / CASES + 1).min(l),
-                );
-                let s = &gris[a.min(l - 1)..b.max(a.min(l - 1) + 1)];
-                let n = s.len() as u32;
-                o[c] = (s.iter().map(|x| *x as u32).sum::<u32>() / n) as u8;
-                let relief: u32 = s.windows(2).map(|w| w[0].abs_diff(w[1]) as u32).sum();
-                o[CASES + c] = (relief * 6 / n).min(255) as u8;
-            }
+    partage(&mut v, |y, o| {
+        let gris: Vec<u8> = p
+            .ligne(y as u32)
+            .chunks_exact(4)
+            .map(|q| ((q[0] as u16 + 2 * q[1] as u16 + q[2] as u16) >> 2) as u8)
+            .collect();
+        for c in 0..CASES {
+            let (a, b) = bornes(c, l);
+            let s = &gris[a..b];
+            let n = s.len() as u32;
+            o[c] = (s.iter().map(|x| *x as u32).sum::<u32>() / n) as u8;
+            let relief: u32 = s.windows(2).map(|w| w[0].abs_diff(w[1]) as u32).sum();
+            o[CASES + c] = (relief * 6 / n).min(255) as u8;
         }
     });
     v
@@ -74,11 +94,23 @@ pub struct Assembleur {
     haut: i64,
     plus_bas: i64,
     dernier: i32,
+    /// Colonnes qui ne défilent pas (un menu à gauche), et fin de ce qui défile.
+    menu: Option<Menu>,
+    bas_mobile: usize,
+    premier: usize,
+}
+
+struct Menu {
+    /// Colonnes, en pixels.
+    ou: Vec<(usize, usize)>,
+    /// Une ligne sans dessin de ces colonnes : elle les prolonge sous le menu.
+    calme: usize,
 }
 
 impl Assembleur {
     pub fn new(vue: Pixels) -> Assembleur {
         let trace = empreinte(&vue);
+        let h = vue.h as usize;
         Assembleur {
             l: vue.l as usize,
             lignes: Vec::new(),
@@ -87,6 +119,9 @@ impl Assembleur {
             haut: 0,
             plus_bas: 0,
             dernier: 0,
+            menu: None,
+            bas_mobile: h,
+            premier: h,
         }
     }
 
@@ -107,11 +142,21 @@ impl Assembleur {
     /// Prend dans la vue en place les lignes de la page qui manquent, jusqu'à `fin`.
     fn prend(&mut self, fin: i64) {
         let pas = self.l * 4;
-        let debut = (self.faites() - self.haut).max(0);
-        let fin = (fin - self.haut).min(self.vue.h as i64);
-        if fin > debut {
-            self.lignes
-                .extend_from_slice(&self.vue.o[debut as usize * pas..fin as usize * pas]);
+        let debut = (self.faites() - self.haut).max(0) as usize;
+        let fin = (fin - self.haut).clamp(0, self.vue.h as i64) as usize;
+        for v in debut..fin {
+            self.lignes.extend_from_slice(self.vue.ligne(v as u32));
+            let Some(m) = self.menu.as_ref().filter(|_| v < self.bas_mobile) else {
+                continue;
+            };
+            // Le menu fixe ne se répète pas : il est là une fois, puis son fond continue.
+            let page = (self.haut + v as i64) as usize;
+            let de = if page < self.premier { page } else { m.calme };
+            let ligne = self.lignes.len() - pas;
+            for (a, b) in &m.ou {
+                let src = &self.vue.o[de * pas + a * 4..de * pas + b * 4];
+                self.lignes[ligne + a * 4..ligne + b * 4].copy_from_slice(src);
+            }
         }
     }
 
@@ -134,13 +179,19 @@ impl Assembleur {
             .map(|y| y + 1)
             .unwrap_or(0);
         // Un curseur qui clignote, une horloge : la page est au même endroit.
+        let fixes = colonnes_fixes(&self.trace[a.min(b)..b], &trace[a.min(b)..b]);
         let d = if b <= a + 8 {
             Some(0)
         } else {
-            decalage(&self.trace[a..b], &trace[a..b], self.dernier)
+            let sans =
+                |t: &[Ligne]| -> Vec<Ligne> { t.iter().map(|l| masque(l, &fixes)).collect() };
+            decalage(&sans(&self.trace[a..b]), &sans(&trace[a..b]), self.dernier)
         };
         let Some(d) = d else { return Suite::Perdue };
         if d != 0 {
+            if self.lignes.is_empty() {
+                self.premier = b;
+            }
             let marge = h * 28 / 100;
             let sures = b.saturating_sub(marge).max(a) as i64;
             if d > 0 {
@@ -152,6 +203,11 @@ impl Assembleur {
             }
             self.haut += d as i64;
             self.plus_bas = self.plus_bas.max(self.haut);
+            self.menu = menu(&self.trace[a..b], &trace[a..b], d, &fixes, self.l).map(|mut m| {
+                m.calme += a;
+                m
+            });
+            self.bas_mobile = b;
             self.vue = vue;
             self.trace = trace;
             if d > 0 {
@@ -199,6 +255,67 @@ impl Assembleur {
     }
 }
 
+/// Cases qui n'ont pas changé d'une vue à l'autre.
+fn colonnes_fixes(a: &[Ligne], b: &[Ligne]) -> [bool; CASES] {
+    let mut n = [0usize; CASES];
+    for (x, y) in a.iter().zip(b) {
+        for (c, n) in n.iter_mut().enumerate() {
+            if x[c].abs_diff(y[c]) > 2 || x[CASES + c].abs_diff(y[CASES + c]) > 2 {
+                *n += 1;
+            }
+        }
+    }
+    n.map(|n| n * 100 <= a.len() * 3)
+}
+fn masque(l: &Ligne, fixes: &[bool; CASES]) -> Ligne {
+    let mut l = *l;
+    for (c, f) in fixes.iter().enumerate() {
+        if *f {
+            l[c] = 0;
+            l[CASES + c] = 0;
+        }
+    }
+    l
+}
+
+/// Un vrai menu fixe : ses cases n'ont pas bougé alors que la page, elle, a bougé. Une liste
+/// de lignes toutes pareilles semble fixe aussi, mais elle suit la page.
+fn menu(a: &[Ligne], b: &[Ligne], d: i32, fixes: &[bool; CASES], l: usize) -> Option<Menu> {
+    let (i, j) = if d >= 0 {
+        (d as usize, 0)
+    } else {
+        (0, (-d) as usize)
+    };
+    let n = a.len() - i.max(j);
+    let est = |c: usize| {
+        fixes[c]
+            && (0..n)
+                .filter(|k| {
+                    let (x, y) = (&a[i + k], &b[j + k]);
+                    x[c].abs_diff(y[c]) > 2 || x[CASES + c].abs_diff(y[CASES + c]) > 2
+                })
+                .count()
+                * 100
+                > n * 6
+    };
+    let cases: Vec<usize> = (0..CASES).filter(|c| est(*c)).collect();
+    if cases.is_empty() {
+        return None;
+    }
+    let calme = (0..b.len())
+        .rev()
+        .find(|y| cases.iter().all(|c| b[*y][CASES + c] <= 3))?;
+    let mut ou: Vec<(usize, usize)> = Vec::new();
+    for c in cases {
+        let (x0, x1) = bornes(c, l);
+        match ou.last_mut() {
+            Some(o) if o.1 == x0 => o.1 = x1,
+            _ => ou.push((x0, x1)),
+        }
+    }
+    Some(Menu { ou, calme })
+}
+
 /// De combien de lignes `b` a avancé par rapport à `a`.
 fn decalage(a: &[Ligne], b: &[Ligne], attendu: i32) -> Option<i32> {
     let h = a.len();
@@ -242,11 +359,7 @@ fn decalage(a: &[Ligne], b: &[Ligne], attendu: i32) -> Option<i32> {
     }
     let max = (h - commun) as i32;
     let mut l: Vec<(i32, i32, i32)> = (-max..=max).map(|d| (d, 0, 0)).collect();
-    crate::pixels::en_parallele(&mut l, 64, |_, v| {
-        for x in v {
-            (x.1, x.2) = compte(x.0);
-        }
-    });
+    partage(&mut l, |_, x| (x.1, x.2) = compte(x.0));
     // À égalité, la page fait plutôt le même pas qu'avant, et plutôt vers le bas.
     let note = |(d, bonnes, fausses): (i32, i32, i32)| {
         (bonnes - fausses) as f32
@@ -408,6 +521,55 @@ mod tests {
         c.colle(&Pixels::uni(2, 6, hex(0)), 100, 100);
         assert_eq!(a.ajoute(c), Suite::Immobile);
         assert_eq!(a.finit().h, 400);
+    }
+
+    #[test]
+    fn un_menu_fixe_ne_se_repete_pas() {
+        let p = page(800, 3000, 77);
+        let menu = {
+            let mut m = Pixels::uni(200, 600, hex(0xEEF0F4));
+            m.colle(&page(180, 420, 8), 10, 10);
+            m
+        };
+        let vue = |y: i32| {
+            let mut v = vue_de(&p, y, 600);
+            v.colle(&menu, 0, 0);
+            v
+        };
+        let mut a = Assembleur::new(vue(0));
+        let mut y = 0;
+        for d in [180, 200, 170, 220] {
+            y += d;
+            assert_eq!(a.ajoute(vue(y)), Suite::Avance(d), "à {y}");
+        }
+        let f = a.finit();
+        assert_eq!(f.h, 600 + 770);
+        let droite = rect_px(225, 0, 575, 1370);
+        assert_eq!(egales(&f.recadre(droite), &p.recadre(droite)), 0);
+        let m = rect_px(0, 0, 200, 600);
+        assert_eq!(egales(&f.recadre(m), &menu), 0);
+        // Dessous, le fond du menu seul.
+        let dessous = f.recadre(rect_px(0, 600, 200, 770));
+        assert_eq!(egales(&dessous, &Pixels::uni(200, 770, hex(0xEEF0F4))), 0);
+    }
+
+    #[test]
+    fn une_liste_de_lignes_pareilles_garde_ses_colonnes() {
+        // Un explorateur de fichiers : des noms différents, une colonne partout la même.
+        let mut p = Pixels::uni(700, 3000, hex(0xFFFFFF));
+        let noms = page(260, 3000, 31);
+        p.colle(&noms, 0, 0);
+        for i in 0..150 {
+            p.colle(&Pixels::uni(60, 9, hex(0x303030)), 400, i * 20 + 5);
+            p.colle(&Pixels::uni(30, 9, hex(0x606060)), 470, i * 20 + 5);
+        }
+        let mut a = Assembleur::new(vue_de(&p, 0, 500));
+        let mut y = 0;
+        for _ in 0..8 {
+            y += 180;
+            assert_eq!(a.ajoute(vue_de(&p, y, 500)), Suite::Avance(180), "à {y}");
+        }
+        assert_eq!(egales(&a.finit(), &vue_de(&p, 0, y + 500)), 0);
     }
 
     #[test]

@@ -20,4 +20,11 @@ fn windows() {
         .set_manifest(include_str!("ressources/breezyshot.manifest"));
     r.compile().expect("ressources Windows");
     println!("cargo:rustc-link-arg-bins=/DEPENDENTLOADFLAG:0x800");
+    // Les éditions N de Windows n'ont pas ces deux-là : elles ne se chargent qu'au premier film.
+    if std::env::var("CARGO_CFG_TARGET_ENV").as_deref() == Ok("msvc") {
+        for d in ["mfplat.dll", "mfreadwrite.dll"] {
+            println!("cargo:rustc-link-arg-bins=/DELAYLOAD:{d}");
+        }
+        println!("cargo:rustc-link-arg-bins=delayimp.lib");
+    }
 }
