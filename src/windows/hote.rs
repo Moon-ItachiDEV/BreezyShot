@@ -630,8 +630,13 @@ impl Hote {
         let Some(w) = self.fenetres.get_mut(&f) else {
             return;
         };
-        if matches!(a, Arrivee::Souris { .. }) {
-            self.app.pointeur = gel::pointeur();
+        if let Arrivee::Souris { relache, .. } = a {
+            // Lâché en plein mouvement, ce qu'on tire reste où on l'a lâché.
+            self.app.pointeur = if relache {
+                gel::pointeur_du_message()
+            } else {
+                gel::pointeur()
+            };
         }
         match a {
             Arrivee::Souris {
@@ -978,11 +983,6 @@ impl Hote {
                         };
                         let _ = ShowWindow(w.hwnd, c);
                     }
-                }
-            }
-            Effet::Voit(f, a) => {
-                if let Some(w) = self.fenetres.get(&f) {
-                    w.opacite(a);
                 }
             }
             Effet::Gele {

@@ -486,8 +486,6 @@ pub enum Effet {
     Devant(Fen),
     Reduit(Fen),
     Agrandit(Fen),
-    /// Opacité d'une fenêtre entière.
-    Voit(Fen, f32),
     Gele {
         jeton: u32,
         seul: Option<u8>,

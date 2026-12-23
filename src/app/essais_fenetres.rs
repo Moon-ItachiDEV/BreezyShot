@@ -324,6 +324,18 @@ fn les_epingles_se_posent_se_deplacent_et_se_ferment() {
     h.tourne();
     let apres = place(&h, &v[1]);
     assert_eq!((apres.x - avant.x, apres.y - avant.y), (70, 40));
+    // Lâchée en plein mouvement, elle va jusqu'au bout : le dernier pas arrive au relâché.
+    let (avant, c) = (apres, milieu(&h, v[1]));
+    for (p, x, bouton) in [
+        ((400, 300), 0.0, true),
+        ((440, 300), 40.0, true),
+        ((500, 310), 60.0, false),
+    ] {
+        h.app.pointeur = p;
+        h.souris(v[1], c.0 + x, c.1, x == 0.0, bouton, !bouton);
+    }
+    let apres = place(&h, &v[1]);
+    assert_eq!((apres.x - avant.x, apres.y - avant.y), (100, 10));
     for f in &v {
         h.touche(*f, Touche::Echap, RIEN);
     }

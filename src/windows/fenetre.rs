@@ -312,17 +312,6 @@ impl Fenetre {
         }
     }
 
-    pub fn opacite(&self, a: f32) {
-        unsafe {
-            let _ = SetLayeredWindowAttributes(
-                self.hwnd,
-                COLORREF(0),
-                (a * 255.0).round() as u8,
-                LWA_ALPHA,
-            );
-        }
-    }
-
     /// Les zones qui arrêtent la souris ; ailleurs, les clics vont dessous.
     pub fn solides(&mut self, r: &[Rect]) {
         let Some(a) = self.aide else { return };

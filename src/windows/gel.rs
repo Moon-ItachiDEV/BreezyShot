@@ -74,6 +74,11 @@ pub fn pointeur() -> (i32, i32) {
     (p.x, p.y)
 }
 
+pub fn pointeur_du_message() -> (i32, i32) {
+    let p = unsafe { GetMessagePos() };
+    (p as i16 as i32, (p >> 16) as i16 as i32)
+}
+
 // ---------------------------------------------------------------- fenêtres des autres
 
 fn attribut<T: Default>(h: HWND, a: DWMWINDOWATTRIBUTE) -> Option<T> {

@@ -455,7 +455,8 @@ impl<'a> Ui<'a> {
             rep.droit = true;
         }
         if self.m.actif == Some(id) {
-            rep.tenu = self.e.bouton;
+            // Au relâché aussi : le dernier bout du geste arrive parfois avec lui.
+            rep.tenu = self.e.bouton || self.e.relache;
             if self.m.glisse {
                 rep.tire = self.e.souris.map(|s| s - self.m.depart);
             }
