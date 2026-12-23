@@ -31,7 +31,10 @@ pub struct Menu {
 }
 
 pub fn taille(lignes: &[Ligne]) -> (f32, f32) {
-    let h: f32 = lignes.iter().map(|l| if l.is_some() { LIGNE } else { FILET }).sum();
+    let h: f32 = lignes
+        .iter()
+        .map(|l| if l.is_some() { LIGNE } else { FILET })
+        .sum();
     (LARGEUR + 2.0 * MARGE, h + 2.0 * BORD + 2.0 * MARGE)
 }
 
@@ -93,7 +96,10 @@ impl Menu {
         let valide = ui.touche(Touche::Entree) || ui.touche(Touche::Espace);
         let th = ui.th.clone();
         let c = rect(MARGE, MARGE, ui.l - 2.0 * MARGE, ui.h - 2.0 * MARGE);
-        let coin = pt(if self.ancre.0 { c.droite() } else { c.x }, if self.ancre.1 { c.bas() } else { c.y });
+        let coin = pt(
+            if self.ancre.0 { c.droite() } else { c.x },
+            if self.ancre.1 { c.bas() } else { c.y },
+        );
         ui.t.groupe(p.clamp(0.0, 1.0), rect(0.0, 0.0, ui.l, ui.h));
         ui.t.pousse(Affine::autour(coin, 0.94 + 0.06 * p, 0.0));
         let vf = ui.oui(id("fond"), self.fond.is_some(), Ressort::de(0.25, 0.0));
@@ -129,12 +135,22 @@ impl Menu {
             };
             let sur = cible == Some(*r);
             let s = ui.oui(id(("s", i)), sur, Ressort::VIF);
-            ui.t.icone(action.icone(), pt(r.x + 20.0, r.centre().y), 18.0, th.texte2.vers(th.texte, 0.35 + 0.65 * s));
+            ui.t.icone(
+                action.icone(),
+                pt(r.x + 20.0, r.centre().y),
+                18.0,
+                th.texte2.vers(th.texte, 0.35 + 0.65 * s),
+            );
             let texte = rect(r.x + 41.0, r.y, r.l - 130.0, r.h);
             ui.texte(texte, action.nom_menu(), T_CORPS, th.texte);
             if !raccourci.is_empty() {
                 let l = ui.largeur(raccourci, T_PETIT);
-                ui.texte(rect(r.droite() - l - 11.0, r.y, l + 2.0, r.h), raccourci, T_PETIT, th.texte3);
+                ui.texte(
+                    rect(r.droite() - l - 11.0, r.y, l + 2.0, r.h),
+                    raccourci,
+                    T_PETIT,
+                    th.texte3,
+                );
             }
             if sur && self.choisi && !self.presence.part() {
                 self.presence.sort(t);

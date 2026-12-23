@@ -123,7 +123,13 @@ pub struct Vignettes {
 
 /// Place de la carte de rang `n` (0 : au coin), dans la fenêtre.
 fn place(coin: Coin, (l, h): (f32, f32), hauteurs: impl Iterator<Item = f32>, moi: f32) -> Rect {
-    let mut r = au_coin(rect(64.0 - MARGE, 0.0, l - 2.0 * (64.0 - MARGE), h), coin, LARGEUR, moi, MARGE);
+    let mut r = au_coin(
+        rect(64.0 - MARGE, 0.0, l - 2.0 * (64.0 - MARGE), h),
+        coin,
+        LARGEUR,
+        moi,
+        MARGE,
+    );
     for x in hauteurs {
         r.y += match coin {
             Coin::BasGauche | Coin::BasDroite => -(x + ECART),
@@ -135,7 +141,11 @@ fn place(coin: Coin, (l, h): (f32, f32), hauteurs: impl Iterator<Item = f32>, mo
 
 impl Vignettes {
     pub fn new(coin: Coin) -> Vignettes {
-        Vignettes { cartes: Vec::new(), coin, presence: Presence::default() }
+        Vignettes {
+            cartes: Vec::new(),
+            coin,
+            presence: Presence::default(),
+        }
     }
 
     pub fn carte(&mut self, id: u32) -> Option<&mut Carte> {
@@ -200,8 +210,15 @@ impl Carte {
         let th = ui.th.clone();
         let anime = th.anime;
         let sens = if gauche { -1.0 } else { 1.0 };
-        let entre = if self.posee { 1.0 } else { ui.anim_de(i("entre"), 0.0, 1.0, Ressort::BRISE) };
-        let sort = self.sortie.map(|s| borne((t - s) as f32 / Self::SORTIE)).unwrap_or(0.0);
+        let entre = if self.posee {
+            1.0
+        } else {
+            ui.anim_de(i("entre"), 0.0, 1.0, Ressort::BRISE)
+        };
+        let sort = self
+            .sortie
+            .map(|s| borne((t - s) as f32 / Self::SORTIE))
+            .unwrap_or(0.0);
         if self.sortie.is_some() {
             ui.anime = true;
         }
@@ -221,14 +238,21 @@ impl Carte {
         if self.supprimee.is_some() {
             self.peindre_supprimee(ui, r, t);
         } else {
-            self.peindre_image(ui, r, t, dedans);
+            self.peindre_image(ui, r, dedans);
             if rep.tire.is_some() && !self.glisse {
                 self.glisse = true;
                 ui.m.actif = None;
                 ui.dire(Msg::Carte(self.id, Geste::Glisser));
             }
             if rep.double {
-                ui.dire(Msg::Carte(self.id, if self.film.is_some() { Geste::Lire } else { Geste::Annoter }));
+                ui.dire(Msg::Carte(
+                    self.id,
+                    if self.film.is_some() {
+                        Geste::Lire
+                    } else {
+                        Geste::Annoter
+                    },
+                ));
             }
         }
         ui.fin_decale();
@@ -238,7 +262,11 @@ impl Carte {
         }
 
         // Le temps ne s'écoule que si la souris est ailleurs.
-        let dt = if self.dernier > 0.0 { (t - self.dernier) as f32 } else { 0.0 };
+        let dt = if self.dernier > 0.0 {
+            (t - self.dernier) as f32
+        } else {
+            0.0
+        };
         self.dernier = t;
         if self.partie() || self.supprimee.is_some() {
             return;
@@ -258,20 +286,28 @@ impl Carte {
         }
     }
 
-    fn peindre_image(&mut self, ui: &mut Ui, r: Rect, t: f64, dedans: bool) {
+    fn peindre_image(&mut self, ui: &mut Ui, r: Rect, dedans: bool) {
         let i = |n: &'static str| id((self.id, n));
         let th = ui.th.clone();
-        let px = ui.px();
-        let s = ui.oui(i("survol"), dedans, Ressort::de(0.22, 0.0)).clamp(0.0, 1.0);
+        let s = ui
+            .oui(i("survol"), dedans, Ressort::de(0.22, 0.0))
+            .clamp(0.0, 1.0);
         // Au survol, l'image s'approche d'un rien.
         dessine(ui, r, RAYON, 1.0 + 0.025 * s, 1.0, &self.image, &self.fond);
         ui.coupe(r, RAYON);
         if s > 0.01 {
             let sigma = 5.0 * ui.t.echelle;
-            let floue = self.depolie.get_or_insert_with(|| self.image.flou(sigma).partage());
+            let floue = self
+                .depolie
+                .get_or_insert_with(|| self.image.flou(sigma).partage());
             ui.t.groupe(s, r);
             ui.t.image_couvre(&self.fond, r, 0.0, 1.0, false);
-            ui.t.image(&*floue, r.ajuste(self.image.l as f32, self.image.h as f32), 0.0, 1.0);
+            ui.t.image(
+                &*floue,
+                r.ajuste(self.image.l as f32, self.image.h as f32),
+                0.0,
+                1.0,
+            );
             ui.t.remplir(r, hexa(0x0B0E14, 0.40));
             ui.t.fin_groupe();
         }
@@ -279,28 +315,7 @@ impl Carte {
             self.peindre_film(ui, r, s, &d);
         }
 
-        // Mot bref : copiée, enregistrée.
-        let mot = self.etat.filter(|e| t - e.1 < 1.8);
-        if let Some((e, depuis)) = mot {
-            ui.reveille_dans((1.8 - (t - depuis)) as f32 + 0.01);
-            let _ = e;
-        }
-        let am = ui.oui(i("mot"), mot.is_some(), Ressort::VIF).clamp(0.0, 1.0);
-        if am > 0.01 {
-            let (e, depuis) = self.etat.unwrap_or((Etat::Copiee, t));
-            let nom = if e == Etat::Copiee { "Copié" } else { "Enregistré" };
-            let l = ui.largeur(nom, T_PETIT_FORT) + 42.0;
-            let b = rect(r.x + 9.0, r.bas() - 9.0 - 28.0, l, 28.0);
-            ui.t.groupe(am, b.gonfle(14.0));
-            ui.t.pousse(Affine::autour(b.centre(), 0.9 + 0.1 * am, 0.0));
-            ui.t.arrondi(b, 14.0, hexa(0x14171C, 0.78));
-            ui.t.bord(b, 14.0, px, BLANC.alpha(0.20));
-            let encre = crate::couleur::hex(0x06210F);
-            ui.coche_dessinee(pt(b.x + 15.0, b.centre().y), 7.5, (t - depuis) as f32, crate::couleur::hex(0x6BDD8F), encre);
-            ui.texte(rect(b.x + 28.0, b.y, l, b.h), nom, T_PETIT_FORT, BLANC);
-            ui.t.retire();
-            ui.t.fin_groupe();
-        }
+        mot(ui, i("mot"), r, self.etat);
         if s > 0.01 {
             self.gestes(ui, r, s);
         }
@@ -308,7 +323,10 @@ impl Carte {
         if self.duree > 0.0 && ui.th.anime {
             let p = borne(self.reste / self.duree);
             let y = r.bas() - 2.5;
-            ui.t.remplir(rect(r.x, y, r.l * p, 2.5), th.accent.alpha(0.95 * (1.0 - s)));
+            ui.t.remplir(
+                rect(r.x, y, r.l * p, 2.5),
+                th.accent.alpha(0.95 * (1.0 - s)),
+            );
         }
         ui.fin_coupe();
         arete(ui, r, RAYON, 1.0);
@@ -341,16 +359,37 @@ impl Carte {
         } else {
             ("Enregistrer", Icone::Enregistrer, Geste::Enregistrer)
         };
-        let (l1, l2) = (ui.largeur_bouton("Copier", true) - 4.0, ui.largeur_bouton(nom, true) - 6.0);
+        let (l1, l2) = (
+            ui.largeur_bouton("Copier", true) - 4.0,
+            ui.largeur_bouton(nom, true) - 6.0,
+        );
         let total = l1 + l2 + 8.0;
         let y = r.bas() - 34.0 - 14.0 + (1.0 - s) * 6.0;
         let mut x = c.x - total / 2.0;
         let mut fait = None;
-        if ui.bouton(i("copier"), rect(x, y, l1, 32.0), "Copier", Some(Icone::Copier), Genre::Principal).clic {
+        if ui
+            .bouton(
+                i("copier"),
+                rect(x, y, l1, 32.0),
+                "Copier",
+                Some(Icone::Copier),
+                Genre::Principal,
+            )
+            .clic
+        {
             fait = Some(Geste::Copier);
         }
         x += l1 + 8.0;
-        if ui.bouton(i("enregistrer"), rect(x, y, l2, 32.0), nom, Some(icone), Genre::Leve).clic {
+        if ui
+            .bouton(
+                i("enregistrer"),
+                rect(x, y, l2, 32.0),
+                nom,
+                Some(icone),
+                Genre::Leve,
+            )
+            .clic
+        {
             fait = Some(geste);
         }
         let ronds: &[(Geste, Icone, &str)] = if film {
@@ -369,7 +408,12 @@ impl Carte {
         };
         let mut bulles = Vec::new();
         for (n, (g, ic, nom)) in ronds.iter().enumerate() {
-            let b = rect(r.droite() - 10.0 - 30.0 - n as f32 * 36.0, r.y + 10.0 - (1.0 - s) * 6.0, 30.0, 30.0);
+            let b = rect(
+                r.droite() - 10.0 - 30.0 - n as f32 * 36.0,
+                r.y + 10.0 - (1.0 - s) * 6.0,
+                30.0,
+                30.0,
+            );
             let zi = id((self.id, *nom));
             let rep = ui.bouton_icone_si(zi, b, *ic, 16.0, Genre::Voile, true);
             bulles.push((zi, rep.survol, b, *nom));
@@ -396,15 +440,29 @@ impl Carte {
     fn peindre_supprimee(&mut self, ui: &mut Ui, r: Rect, t: f64) {
         let i = |n: &'static str| id((self.id, n));
         let depuis = t - self.supprimee.unwrap_or(t);
-        let a = ui.anim_de(i("supprimee"), 0.0, 1.0, Ressort::VIF).clamp(0.0, 1.0);
+        let a = ui
+            .anim_de(i("supprimee"), 0.0, 1.0, Ressort::VIF)
+            .clamp(0.0, 1.0);
         ui.panneau(r, RAYON, crate::composants::Fond::Plein);
         let th = ui.th.clone();
         ui.coupe(r, RAYON);
-        let texte = if self.film.is_some() { "Film supprimé" } else { "Capture supprimée" };
-        ui.texte(rect(r.x + 14.0, r.y, r.l, r.h), texte, crate::composants::T_CORPS, th.texte.alpha(a));
+        let texte = if self.film.is_some() {
+            "Film supprimé"
+        } else {
+            "Capture supprimée"
+        };
+        ui.texte(
+            rect(r.x + 14.0, r.y, r.l, r.h),
+            texte,
+            crate::composants::T_CORPS,
+            th.texte.alpha(a),
+        );
         let l = ui.largeur("Annuler", T_FORT) + 22.0;
         let b = rect(r.droite() - l - 7.0, r.centre().y - 15.0, l, 30.0);
-        if ui.bouton(i("annuler"), b, "Annuler", None, Genre::Discret).clic {
+        if ui
+            .bouton(i("annuler"), b, "Annuler", None, Genre::Discret)
+            .clic
+        {
             self.revient();
             ui.dire(Msg::Carte(self.id, Geste::Annuler));
         }
@@ -423,9 +481,54 @@ impl Carte {
     }
 }
 
+/// Mot bref sur une carte : copiée, enregistrée.
+pub fn mot(ui: &mut Ui, i: crate::ui::Id, r: Rect, etat: Option<(Etat, f64)>) {
+    const DUREE: f64 = 1.8;
+    let t = ui.e.temps;
+    let dit = etat.filter(|e| t - e.1 < DUREE);
+    if let Some((_, depuis)) = dit {
+        ui.reveille_dans((DUREE - (t - depuis)) as f32 + 0.01);
+    }
+    let a = ui.oui(i, dit.is_some(), Ressort::VIF).clamp(0.0, 1.0);
+    if a < 0.01 {
+        return;
+    }
+    let (e, depuis) = etat.unwrap_or((Etat::Copiee, t));
+    let nom = if e == Etat::Copiee {
+        "Copié"
+    } else {
+        "Enregistré"
+    };
+    let l = ui.largeur(nom, T_PETIT_FORT) + 42.0;
+    let b = rect(r.x + 9.0, r.bas() - 9.0 - 28.0, l, 28.0);
+    ui.t.groupe(a, b.gonfle(14.0));
+    ui.t.pousse(Affine::autour(b.centre(), 0.9 + 0.1 * a, 0.0));
+    ui.t.arrondi(b, 14.0, hexa(0x14171C, 0.78));
+    ui.t.bord(b, 14.0, ui.px(), BLANC.alpha(0.20));
+    let encre = crate::couleur::hex(0x06210F);
+    ui.coche_dessinee(
+        pt(b.x + 15.0, b.centre().y),
+        7.5,
+        (t - depuis) as f32,
+        crate::couleur::hex(0x6BDD8F),
+        encre,
+    );
+    ui.texte(rect(b.x + 28.0, b.y, l, b.h), nom, T_PETIT_FORT, BLANC);
+    ui.t.retire();
+    ui.t.fin_groupe();
+}
+
 /// Une image posée en carte : son ombre, elle-même en entier, et dessous la même très floue
 /// qui remplit ce qu'elle ne couvre pas. `pose` : de 0 (à plat) à 1 (en l'air).
-pub fn dessine(ui: &mut Ui, r: Rect, rayon: f32, zoom: f32, pose: f32, image: &Image, fond: &Image) {
+pub fn dessine(
+    ui: &mut Ui,
+    r: Rect,
+    rayon: f32,
+    zoom: f32,
+    pose: f32,
+    image: &Image,
+    fond: &Image,
+) {
     let th = ui.th.clone();
     ui.t.ombre(r, rayon, 34.0, 13.0, th.noir_ombre(0.28 * pose));
     ui.t.ombre(r, rayon, 6.0, 2.0, th.noir_ombre(0.16 * pose));

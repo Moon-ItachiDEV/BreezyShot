@@ -46,7 +46,8 @@ fn pose_image(d: &IDataObject, p: &Pixels) -> Res<()> {
         let mut bits = std::ptr::null_mut();
         let b = CreateDIBSection(None, &i, DIB_RGB_COLORS, &mut bits, None, 0)?;
         std::ptr::copy_nonoverlapping(p.o.as_ptr(), bits as *mut u8, p.o.len());
-        let a: IDragSourceHelper = CoCreateInstance(&CLSID_DragDropHelper, None, CLSCTX_INPROC_SERVER)?;
+        let a: IDragSourceHelper =
+            CoCreateInstance(&CLSID_DragDropHelper, None, CLSCTX_INPROC_SERVER)?;
         if let Ok(a) = a.cast::<IDragSourceHelper2>() {
             let _ = a.SetFlags(1);
         }

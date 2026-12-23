@@ -55,8 +55,20 @@ mod essai {
         let _ = std::fs::create_dir_all(&dossier);
         let essai = std::env::temp_dir().join(format!("breezy-essai-{}", std::process::id()));
         let _ = std::fs::create_dir_all(&essai);
-        let ecran = gel::ecrans().first().map(|e| e.r).unwrap_or(rect_px(0, 0, 1024, 768));
-        let mut b = Banc { exe, dossier, essai, app: None, n: 0, rapport: vec![], echecs: 0, ecran };
+        let ecran = gel::ecrans()
+            .first()
+            .map(|e| e.r)
+            .unwrap_or(rect_px(0, 0, 1024, 768));
+        let mut b = Banc {
+            exe,
+            dossier,
+            essai,
+            app: None,
+            n: 0,
+            rapport: vec![],
+            echecs: 0,
+            ecran,
+        };
         for e in gel::ecrans() {
             b.dit(format!("écran {e:?}"));
         }
@@ -67,9 +79,13 @@ mod essai {
         b.arrete();
         let r = b.rapport.join("\n");
         println!("{r}");
-        let journal = std::fs::read_to_string(b.essai.join("local/Journal/breezyshot.log")).unwrap_or_default();
+        let journal = std::fs::read_to_string(b.essai.join("local/Journal/breezyshot.log"))
+            .unwrap_or_default();
         println!("--- journal\n{journal}");
-        let _ = std::fs::write(b.dossier.join("rapport.txt"), format!("{r}\n--- journal\n{journal}"));
+        let _ = std::fs::write(
+            b.dossier.join("rapport.txt"),
+            format!("{r}\n--- journal\n{journal}"),
+        );
         let _ = std::fs::remove_dir_all(&b.essai);
         println!("{} échec(s)", b.echecs);
         std::process::exit(if b.echecs > 0 { 1 } else { 0 });
@@ -85,7 +101,10 @@ mod essai {
             if !ok {
                 self.echecs += 1;
             }
-            self.dit(format!("{} {nom} : {detail}", if ok { "OK   " } else { "ÉCHEC" }));
+            self.dit(format!(
+                "{} {nom} : {detail}",
+                if ok { "OK   " } else { "ÉCHEC" }
+            ));
         }
         fn photo(&mut self, nom: &str) {
             self.n += 1;
@@ -123,18 +142,30 @@ mod essai {
             }
         }
         fn memoire(&self) -> (f64, f64) {
-            let Some(a) = &self.app else { return (0.0, 0.0) };
+            let Some(a) = &self.app else {
+                return (0.0, 0.0);
+            };
             unsafe {
-                let Ok(h) = OpenProcess(PROCESS_QUERY_INFORMATION | PROCESS_VM_READ, false, a.id()) else { return (0.0, 0.0) };
+                let Ok(h) = OpenProcess(PROCESS_QUERY_INFORMATION | PROCESS_VM_READ, false, a.id())
+                else {
+                    return (0.0, 0.0);
+                };
                 let mut c = PROCESS_MEMORY_COUNTERS_EX::default();
                 let n = size_of::<PROCESS_MEMORY_COUNTERS_EX>() as u32;
-                let _ = GetProcessMemoryInfo(h, (&mut c as *mut PROCESS_MEMORY_COUNTERS_EX).cast(), n);
+                let _ =
+                    GetProcessMemoryInfo(h, (&mut c as *mut PROCESS_MEMORY_COUNTERS_EX).cast(), n);
                 let _ = CloseHandle(h);
-                (c.PrivateUsage as f64 / 1048576.0, c.WorkingSetSize as f64 / 1048576.0)
+                (
+                    c.PrivateUsage as f64 / 1048576.0,
+                    c.WorkingSetSize as f64 / 1048576.0,
+                )
             }
         }
         fn fenetres(&self) -> Vec<RectPx> {
-            self.app.as_ref().map(|a| visibles(a.id())).unwrap_or_default()
+            self.app
+                .as_ref()
+                .map(|a| visibles(a.id()))
+                .unwrap_or_default()
         }
 
         fn base(&mut self) {
@@ -143,7 +174,9 @@ mod essai {
             self.lance();
             dors(1500);
             let (p, w) = self.memoire();
-            self.dit(format!("mémoire au repos : {p:.1} Mo privés, {w:.1} Mo résidents"));
+            self.dit(format!(
+                "mémoire au repos : {p:.1} Mo privés, {w:.1} Mo résidents"
+            ));
             self.photo("bureau");
 
             // Zone
@@ -152,7 +185,11 @@ mod essai {
             touches(&[VK_CONTROL, VK_SHIFT, VIRTUAL_KEY(b'1' as u16)]);
             let grand = self.ecran;
             let ok = attend(3000, || self.fenetres().contains(&grand));
-            self.verifie("Ctrl+Maj+1 fige l'écran", ok, format!("{} ms", t.elapsed().as_millis()));
+            self.verifie(
+                "Ctrl+Maj+1 fige l'écran",
+                ok,
+                format!("{} ms", t.elapsed().as_millis()),
+            );
             dors(250);
             self.photo("voile");
             bouton(true);
@@ -172,15 +209,27 @@ mod essai {
             }
             let ok = attend(2000, || presse_papiers("PNG").is_some());
             let i = presse_papiers("PNG").and_then(|o| formats::lire_png(&o));
-            self.verifie("l'image est copiée", ok, format!("{:?}", i.as_ref().map(|i| (i.l, i.h))));
-            self.verifie("taille de la zone", i.as_ref().is_some_and(|i| (i.l, i.h) == (251, 121)), "251 x 121");
+            self.verifie(
+                "l'image est copiée",
+                ok,
+                format!("{:?}", i.as_ref().map(|i| (i.l, i.h))),
+            );
+            self.verifie(
+                "taille de la zone",
+                i.as_ref().is_some_and(|i| (i.l, i.h) == (251, 121)),
+                "251 x 121",
+            );
             if let Some(i) = i {
                 self.n += 1;
                 self.garde("zone-copiee", &i);
             }
             dors(400);
             let ok = attend(1500, || !self.fenetres().contains(&grand));
-            self.verifie("le voile s'est refermé", ok, format!("{:?}", self.fenetres()));
+            self.verifie(
+                "le voile s'est refermé",
+                ok,
+                format!("{:?}", self.fenetres()),
+            );
             self.photo("vignette");
             if let Some(v) = self.fenetres().iter().max_by_key(|r| r.h).copied() {
                 souris(v.x + 64 + 120, v.bas() - 20 - 60);
@@ -194,7 +243,11 @@ mod essai {
             dors(700);
             self.photo("barre");
             let b = self.fenetres();
-            self.verifie("un second lancement ouvre la barre", b.len() >= 2, format!("{b:?}"));
+            self.verifie(
+                "un second lancement ouvre la barre",
+                b.len() >= 2,
+                format!("{b:?}"),
+            );
             souris(self.ecran.l / 2 - 100, 45);
             dors(800);
             self.photo("barre-survol");
@@ -209,9 +262,15 @@ mod essai {
             self.photo("fenetre");
             let avant = sequence();
             clic();
-            attend(2000, || sequence() != avant && presse_papiers("PNG").is_some());
+            attend(2000, || {
+                sequence() != avant && presse_papiers("PNG").is_some()
+            });
             let i = presse_papiers("PNG").and_then(|o| formats::lire_png(&o));
-            self.verifie("fenêtre copiée", i.is_some(), format!("{:?} pour {:?}", i.as_ref().map(|i| (i.l, i.h)), mire.r));
+            self.verifie(
+                "fenêtre copiée",
+                i.is_some(),
+                format!("{:?} pour {:?}", i.as_ref().map(|i| (i.l, i.h)), mire.r),
+            );
             if let Some(i) = i {
                 self.n += 1;
                 self.garde("fenetre-copiee", &i);
@@ -233,10 +292,16 @@ mod essai {
             // Plein écran
             let avant = sequence();
             touches(&[VK_CONTROL, VK_SHIFT, VIRTUAL_KEY(b'2' as u16)]);
-            attend(2000, || sequence() != avant && presse_papiers("PNG").is_some());
+            attend(2000, || {
+                sequence() != avant && presse_papiers("PNG").is_some()
+            });
             let i = presse_papiers("PNG").and_then(|o| formats::lire_png(&o));
             let d = i.as_ref().map(|i| (i.l as i32, i.h as i32));
-            self.verifie("plein écran", d == Some((grand.l, grand.h)), format!("{d:?}"));
+            self.verifie(
+                "plein écran",
+                d == Some((grand.l, grand.h)),
+                format!("{d:?}"),
+            );
             dors(900);
             self.photo("plein-ecran");
 
@@ -251,7 +316,9 @@ mod essai {
             self.verifie("tout se referme seul", f.is_empty(), format!("{f:?}"));
             dors(1500);
             let (p, w) = self.memoire();
-            self.dit(format!("mémoire après usage : {p:.1} Mo privés, {w:.1} Mo résidents"));
+            self.dit(format!(
+                "mémoire après usage : {p:.1} Mo privés, {w:.1} Mo résidents"
+            ));
             drop(mire);
         }
     }
@@ -308,7 +375,10 @@ mod essai {
     pub fn souris(x: i32, y: i32) {
         unsafe {
             let (l, h) = (GetSystemMetrics(SM_CXSCREEN), GetSystemMetrics(SM_CYSCREEN));
-            let mut e = INPUT { r#type: INPUT_MOUSE, ..Default::default() };
+            let mut e = INPUT {
+                r#type: INPUT_MOUSE,
+                ..Default::default()
+            };
             e.Anonymous.mi = MOUSEINPUT {
                 dx: ((x * 65536 + 32768) / l) as i32,
                 dy: ((y * 65536 + 32768) / h) as i32,
@@ -320,8 +390,15 @@ mod essai {
     }
     pub fn bouton(bas: bool) {
         unsafe {
-            let mut e = INPUT { r#type: INPUT_MOUSE, ..Default::default() };
-            e.Anonymous.mi.dwFlags = if bas { MOUSEEVENTF_LEFTDOWN } else { MOUSEEVENTF_LEFTUP };
+            let mut e = INPUT {
+                r#type: INPUT_MOUSE,
+                ..Default::default()
+            };
+            e.Anonymous.mi.dwFlags = if bas {
+                MOUSEEVENTF_LEFTDOWN
+            } else {
+                MOUSEEVENTF_LEFTUP
+            };
             SendInput(&[e], size_of::<INPUT>() as i32);
         }
     }
@@ -332,11 +409,18 @@ mod essai {
     }
     fn touche(v: VIRTUAL_KEY, bas: bool) {
         unsafe {
-            let mut e = INPUT { r#type: INPUT_KEYBOARD, ..Default::default() };
+            let mut e = INPUT {
+                r#type: INPUT_KEYBOARD,
+                ..Default::default()
+            };
             e.Anonymous.ki = KEYBDINPUT {
                 wVk: v,
                 wScan: MapVirtualKeyW(v.0 as u32, MAPVK_VK_TO_VSC) as u16,
-                dwFlags: if bas { KEYBD_EVENT_FLAGS(0) } else { KEYEVENTF_KEYUP },
+                dwFlags: if bas {
+                    KEYBD_EVENT_FLAGS(0)
+                } else {
+                    KEYEVENTF_KEYUP
+                },
                 ..Default::default()
             };
             SendInput(&[e], size_of::<INPUT>() as i32);
@@ -362,7 +446,8 @@ mod essai {
             }
             let r = GetClipboardData(f).ok().map(|h| {
                 let g = HGLOBAL(h.0);
-                let o = std::slice::from_raw_parts(GlobalLock(g) as *const u8, GlobalSize(g)).to_vec();
+                let o =
+                    std::slice::from_raw_parts(GlobalLock(g) as *const u8, GlobalSize(g)).to_vec();
                 let _ = GlobalUnlock(g);
                 o
             });
@@ -376,7 +461,11 @@ mod essai {
     }
     fn texte() -> Option<String> {
         let o = lit_format(13)?;
-        let t: Vec<u16> = o.chunks_exact(2).map(|c| u16::from_le_bytes([c[0], c[1]])).take_while(|c| *c != 0).collect();
+        let t: Vec<u16> = o
+            .chunks_exact(2)
+            .map(|c| u16::from_le_bytes([c[0], c[1]]))
+            .take_while(|c| *c != 0)
+            .collect();
         Some(String::from_utf16_lossy(&t))
     }
 
@@ -391,17 +480,53 @@ mod essai {
                 let mut p = PAINTSTRUCT::default();
                 let dc = BeginPaint(h, &mut p);
                 for (r, c) in [
-                    (RECT { left: 0, top: 0, right: 4000, bottom: 4000 }, 0x00F4F1EE),
-                    (RECT { left: 30, top: 60, right: 180, bottom: 160 }, 0x000080FF),
-                    (RECT { left: 210, top: 60, right: 360, bottom: 160 }, 0x00C06700),
-                    (RECT { left: 390, top: 60, right: 540, bottom: 160 }, 0x0060A050),
+                    (
+                        RECT {
+                            left: 0,
+                            top: 0,
+                            right: 4000,
+                            bottom: 4000,
+                        },
+                        0x00F4F1EE,
+                    ),
+                    (
+                        RECT {
+                            left: 30,
+                            top: 60,
+                            right: 180,
+                            bottom: 160,
+                        },
+                        0x000080FF,
+                    ),
+                    (
+                        RECT {
+                            left: 210,
+                            top: 60,
+                            right: 360,
+                            bottom: 160,
+                        },
+                        0x00C06700,
+                    ),
+                    (
+                        RECT {
+                            left: 390,
+                            top: 60,
+                            right: 540,
+                            bottom: 160,
+                        },
+                        0x0060A050,
+                    ),
                 ] {
                     let b = CreateSolidBrush(COLORREF(c));
                     FillRect(dc, &r, b);
                     let _ = DeleteObject(b.into());
                 }
                 let mut y = 190;
-                for t in ["Compte rendu du 23 décembre", "Marc envoie les photos avant vendredi.", "Budget restant : 12 480 euros."] {
+                for t in [
+                    "Compte rendu du 23 décembre",
+                    "Marc envoie les photos avant vendredi.",
+                    "Budget restant : 12 480 euros.",
+                ] {
                     let t: Vec<u16> = t.encode_utf16().collect();
                     let _ = TextOutW(dc, 30, y, &t);
                     y += 26;

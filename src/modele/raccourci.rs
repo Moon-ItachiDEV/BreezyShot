@@ -61,8 +61,11 @@ impl Refus {
 }
 
 fn simple(t: &str) -> String {
-    let t: String =
-        t.chars().filter(|c| !c.is_whitespace() && *c != '.').flat_map(char::to_lowercase).collect();
+    let t: String = t
+        .chars()
+        .filter(|c| !c.is_whitespace() && *c != '.')
+        .flat_map(char::to_lowercase)
+        .collect();
     if t.chars().count() <= 1 {
         return t;
     }
@@ -82,12 +85,17 @@ fn simple(t: &str) -> String {
 fn lire_touche(t: &str) -> Option<Touche> {
     let mut c = t.chars();
     if let (Some(k), None) = (c.next(), c.next()) {
-        return k.is_ascii_alphanumeric().then(|| Touche::Car(k.to_ascii_uppercase()));
+        return k
+            .is_ascii_alphanumeric()
+            .then(|| Touche::Car(k.to_ascii_uppercase()));
     }
     if let Some(n) = t.strip_prefix('f').and_then(|n| n.parse::<u8>().ok()) {
         return (1..=24).contains(&n).then_some(Touche::F(n));
     }
-    NOMMEES.iter().find(|(n, _, _)| n.to_ascii_lowercase() == t).map(|x| x.2)
+    NOMMEES
+        .iter()
+        .find(|(n, _, _)| n.to_ascii_lowercase() == t)
+        .map(|x| x.2)
 }
 
 impl Combi {
@@ -107,16 +115,24 @@ impl Combi {
                 t => touche = Some(lire_touche(t)?),
             }
         }
-        Some(Combi { mods, touche: touche? })
+        Some(Combi {
+            mods,
+            touche: touche?,
+        })
     }
 
     fn morceaux(&self, montre: bool) -> Vec<String> {
         let m = self.mods;
-        let mut v: Vec<String> = [(m.win, "Win"), (m.ctrl, "Ctrl"), (m.alt, "Alt"), (m.maj, "Maj")]
-            .into_iter()
-            .filter(|x| x.0)
-            .map(|x| x.1.to_string())
-            .collect();
+        let mut v: Vec<String> = [
+            (m.win, "Win"),
+            (m.ctrl, "Ctrl"),
+            (m.alt, "Alt"),
+            (m.maj, "Maj"),
+        ]
+        .into_iter()
+        .filter(|x| x.0)
+        .map(|x| x.1.to_string())
+        .collect();
         v.push(match self.touche {
             Touche::Car(c) => c.to_string(),
             Touche::F(n) => format!("F{n}"),
@@ -176,7 +192,16 @@ mod tests {
         }
         assert_eq!(Combi::lire("ctrl + maj + h"), Combi::lire("Maj+Ctrl+H"));
         assert_eq!(Combi::lire("Impr. écran"), Combi::lire("ImprEcran"));
-        for t in ["", "+", "Ctrl", "Ctrl+", "Ctrl+Truc", "A+Ctrl", "F25", "Ctrl+é"] {
+        for t in [
+            "",
+            "+",
+            "Ctrl",
+            "Ctrl+",
+            "Ctrl+Truc",
+            "A+Ctrl",
+            "F25",
+            "Ctrl+é",
+        ] {
             assert_eq!(Combi::lire(t), None, "{t}");
         }
     }

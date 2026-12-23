@@ -5,6 +5,12 @@
 mod capture;
 mod cartes;
 mod editeur;
+mod epingles;
+mod film;
+mod garde;
+mod installe;
+mod lecture;
+mod regler;
 pub mod types;
 pub use types::*;
 
@@ -18,6 +24,7 @@ use crate::modele::fichiers::Dossiers;
 use crate::modele::licence::{self, Licence};
 use crate::modele::reglages::{Mouvement, Reglages};
 use crate::modele::temps::{self, Date};
+use crate::pixels::Image;
 use crate::texte::Polices;
 use crate::theme::Theme;
 use crate::ui::{Curseur, Entrees, Memoire, Passe, Ui};
@@ -25,7 +32,12 @@ use crate::vues::bandeau::{self, Annonce, Bandeau, Ton};
 use crate::vues::barre::{self, Barre};
 use crate::vues::decompte::{self, Decompte};
 use crate::vues::editeur::Editeur;
+use crate::vues::epingle::Epingle;
+use crate::vues::film::{Contour, Defilante, Mot as VueMot, Pilule};
+use crate::vues::historique::Historique;
+use crate::vues::installateur::{Envol, Installateur};
 use crate::vues::menu::{self, Menu};
+use crate::vues::reglages::Reglages as VueReglages;
 use crate::vues::vignettes::Vignettes;
 use crate::vues::voile::Voile;
 use cartes::Prise;
@@ -39,6 +51,15 @@ pub enum Vue {
     Bandeau(Bandeau),
     Decompte(Decompte),
     Editeur(Box<Editeur>),
+    Reglages(Box<VueReglages>),
+    Historique(Historique),
+    Epingle(Box<Epingle>),
+    Installateur(Installateur),
+    Envol(Envol),
+    Contour(Contour),
+    Film(Pilule),
+    Defilante(Defilante),
+    Mot(VueMot),
 }
 
 impl Vue {
@@ -51,6 +72,15 @@ impl Vue {
             Vue::Bandeau(v) => v.peindre(ui),
             Vue::Decompte(v) => v.peindre(ui),
             Vue::Editeur(v) => v.peindre(ui),
+            Vue::Reglages(v) => v.peindre(ui),
+            Vue::Historique(v) => v.peindre(ui),
+            Vue::Epingle(v) => v.peindre(ui),
+            Vue::Installateur(v) => v.peindre(ui),
+            Vue::Envol(v) => v.peindre(ui),
+            Vue::Contour(v) => v.peindre(ui),
+            Vue::Film(v) => v.peindre(ui),
+            Vue::Defilante(v) => v.peindre(ui),
+            Vue::Mot(v) => v.peindre(ui),
         }
     }
 }
@@ -83,13 +113,26 @@ pub struct App {
     outils: crate::vues::editeur::Reglages,
     a_ouvrir: Option<editeur::AOuvrir>,
     jeton_lecture: Option<u32>,
+    /// Ce que Windows a dit en dernier.
+    impr_ecran: bool,
+    demarrage: bool,
+    pris: Vec<Action>,
+    film: Option<film::Film>,
+    defile: Option<film::Defile>,
+    /// Épingle prise à la souris : où était le pointeur, où était son coin.
+    prise: Option<(u32, (i32, i32), crate::geo::Pt)>,
+    /// Capture de l'historique dont on attend la copie ou l'enregistrement.
+    garde_en_main: Option<String>,
+    /// La fenêtre cliquée pendant le choix, pour la faire défiler.
+    cible: Option<isize>,
 }
 
 impl App {
     pub fn new(dossiers: Dossiers, systeme: Systeme, ecrans: Vec<Ecran>) -> App {
         let reglages = App::lit_reglages(&dossiers);
-        let licence =
-            std::fs::read_to_string(dossiers.fichier_licence()).ok().and_then(|t| licence::verifie(&t));
+        let licence = std::fs::read_to_string(dossiers.fichier_licence())
+            .ok()
+            .and_then(|t| licence::verifie(&t));
         let mut a = App {
             dossiers,
             reglages,
@@ -115,6 +158,14 @@ impl App {
             outils: Default::default(),
             a_ouvrir: None,
             jeton_lecture: None,
+            impr_ecran: false,
+            demarrage: false,
+            pris: Vec::new(),
+            film: None,
+            defile: None,
+            prise: None,
+            garde_en_main: None,
+            cible: None,
         };
         a.habille();
         a
@@ -135,6 +186,7 @@ impl App {
     /// Au lancement : les raccourcis se posent.
     pub fn demarre(&mut self) {
         self.pose_raccourcis();
+        self.effets.push(Effet::Constate);
     }
 
     pub(crate) fn pose_raccourcis(&mut self) {
@@ -144,12 +196,19 @@ impl App {
             if a.pro() && !pro {
                 continue;
             }
-            if let Some(c) = self.reglages.voulus(a).into_iter().find(|c| l.iter().all(|x| x.1 != *c)) {
+            if let Some(c) = self
+                .reglages
+                .voulus(a)
+                .into_iter()
+                .find(|c| l.iter().all(|x| x.1 != *c))
+            {
                 l.push((a, c));
             }
         }
         self.effets.push(Effet::Raccourcis(l));
-        self.effets.push(Effet::WinMajS(self.reglages.win_maj_s.filter(|a| pro || !a.pro())));
+        self.effets.push(Effet::WinMajS(
+            self.reglages.win_maj_s.filter(|a| pro || !a.pro()),
+        ));
     }
 
     pub fn pro(&self) -> bool {
@@ -193,7 +252,12 @@ impl App {
             .find(|e| e.r.contient(x, y))
             .or(self.ecrans.first())
             .copied()
-            .unwrap_or(Ecran { num: 0, r: rect_px(0, 0, 1920, 1080), travail: rect_px(0, 0, 1920, 1040), k: 1.0 })
+            .unwrap_or(Ecran {
+                num: 0,
+                r: rect_px(0, 0, 1920, 1080),
+                travail: rect_px(0, 0, 1920, 1040),
+                k: 1.0,
+            })
     }
 
     fn ouvre(&mut self, f: Fen, vue: Vue, pose: Pose) {
@@ -216,11 +280,16 @@ impl App {
         self.memoires.remove(&f);
         self.sales.remove(&f);
         self.poses.remove(&f);
-        let Some(vue) = self.vues.remove(&f) else { return };
+        let Some(vue) = self.vues.remove(&f) else {
+            return;
+        };
         self.effets.push(Effet::Ferme(f));
         match vue {
             Vue::Voile(_) => self.voile_ferme(),
             Vue::Editeur(v) => self.editeur_ferme(*v),
+            Vue::Reglages(v) if v.saisie.is_some() => self.effets.push(Effet::Saisie(false)),
+            Vue::Historique(v) => self.historique_ferme(v),
+            Vue::Installateur(_) | Vue::Envol(_) => self.installateur_ferme(),
             _ => {}
         }
     }
@@ -237,7 +306,13 @@ impl App {
     fn pose_haut(e: &Ecran, (l, h): (f32, f32), haut: f32, genre: Genre) -> Pose {
         let (l, h) = ((l * e.k).round() as i32, (h * e.k).round() as i32);
         let x = e.travail.x + (e.travail.l - l) / 2;
-        Pose { r: rect_px(x, e.travail.y + (haut * e.k).round() as i32, l, h), k: e.k, genre, titre: "BreezyShot", min: None }
+        Pose {
+            r: rect_px(x, e.travail.y + (haut * e.k).round() as i32, l, h),
+            k: e.k,
+            genre,
+            titre: "BreezyShot",
+            min: None,
+        }
     }
 
     /// Fenêtre ordinaire, au milieu de l'écran du pointeur.
@@ -245,15 +320,27 @@ impl App {
         let e = self.ecran_du_pointeur();
         let l = ((l * e.k).round() as i32).min(e.travail.l * 95 / 100);
         let h = ((h * e.k).round() as i32).min(e.travail.h * 95 / 100);
-        let r = rect_px(e.travail.x + (e.travail.l - l) / 2, e.travail.y + (e.travail.h - h) / 2, l, h);
-        Pose { r, k: e.k, genre: Genre::Cadre, titre, min }
+        let r = rect_px(
+            e.travail.x + (e.travail.l - l) / 2,
+            e.travail.y + (e.travail.h - h) / 2,
+            l,
+            h,
+        );
+        Pose {
+            r,
+            k: e.k,
+            genre: Genre::Cadre,
+            titre,
+            min,
+        }
     }
 
     /// Une passe sur une fenêtre : elle réagit aux entrées et rend sa liste de dessin.
     pub fn peindre(&mut self, f: Fen, e: Entrees, polices: &dyn Polices) -> Passe {
         self.temps = e.temps;
         self.sales.remove(&f);
-        let (Some(mut vue), Some(pose)) = (self.vues.remove(&f), self.poses.get(&f).cloned()) else {
+        let (Some(mut vue), Some(pose)) = (self.vues.remove(&f), self.poses.get(&f).cloned())
+        else {
             return passe_vide();
         };
         let mut m = self.memoires.remove(&f).unwrap_or_default();
@@ -280,28 +367,46 @@ impl App {
             Msg::Lance(a) => {
                 self.recoit(Ev::Action(a));
             }
-            Msg::OuvreLicence => {}
+            Msg::OuvreLicence => self.ouvre_reglages(true),
+            Msg::Regle(r) => self.regle(r),
             Msg::Retard(s) => {
                 self.reglages.retard = s;
                 self.garde_reglages();
+                self.montre_reglages();
             }
             Msg::Zone(r) => self.zone_choisie(f, r, 0.0),
             Msg::Cible(c) => self.cible_choisie(f, c),
             Msg::Couleur(t, c) => self.couleur_choisie(f, t, c),
+            Msg::Termine if matches!(f, Fen::Film | Fen::Defilante) => self.arrete(f),
+            Msg::Termine if f == Fen::Installateur => self.installateur_fini(false),
+            Msg::Termine => self.termine(),
+            Msg::Annule if f == Fen::Film => self.jette_film(),
+            Msg::Pause => self.pause(),
+            Msg::Micro => self.micro(),
+            Msg::Suite(s) => self.suite(s),
+            Msg::Apercu(n) => self.demande_apercu(n),
+            Msg::Garde(n, g) => self.geste_garde(n, g),
+            Msg::ToutEffacer => self.vide_historique(),
+            Msg::Installe => self.installe(),
+            Msg::Essaye => self.installateur_fini(true),
+            Msg::Epingle(g) => self.geste_epingle(f, g),
+            Msg::Bouge(debut) => self.bouge_epingle(f, debut),
+            Msg::Taille => self.suit_epingle(f),
             Msg::Annule => self.annule(),
-            Msg::Termine => self.termine(f),
             Msg::VolFini => self.vol_fini(f),
             Msg::Carte(id, g) => self.geste_carte(id, g),
             Msg::CarteFinie(id) => self.carte_supprimee(id),
             Msg::ChoisitDossier => {
                 let depart = self.dossier_images();
-                self.effets.push(Effet::ChoisitDossier { film: false, depart });
+                self.effets.push(Effet::ChoisitDossier {
+                    film: false,
+                    depart,
+                });
             }
             Msg::Ferme => self.ferme_demandee(f),
             Msg::Reduit => self.effets.push(Effet::Reduit(f)),
             Msg::Agrandit => self.effets.push(Effet::Agrandit(f)),
             Msg::Editeur(s) => self.sortie_editeur(s),
-            _ => {}
         }
     }
 
@@ -350,13 +455,26 @@ impl App {
                 *place = Some(i);
                 self.sales.insert(f);
             }
-            Ev::Echap => self.annule(),
+            Ev::Echap => self.echap(),
             Ev::Copie(p, r) => self.copie_faite(p, r),
+            Ev::ACopier(p, s) => self.effets.push(Effet::Copie(p, Contenu::Image(s))),
             Ev::Range(id, r) => self.rangee(id, r),
             Ev::Enregistre(p, r) => self.enregistree(p, r),
             Ev::Relue(Relue::Annoter(ms), i) => match i {
                 Some(i) => self.ouvre_editeur(i, None, ms),
-                None => self.erreur("Impossible d'ouvrir l'éditeur", "L'image n'a pas pu être relue.", false),
+                None => self.erreur(
+                    "Impossible d'ouvrir l'éditeur",
+                    "L'image n'a pas pu être relue.",
+                    false,
+                ),
+            },
+            Ev::Relue(Relue::Epingler(en), i) => match i {
+                Some(i) => self.pose_epingle(i, en),
+                None => self.erreur(
+                    "Impossible d'épingler la capture",
+                    "L'image n'a pas pu être relue.",
+                    false,
+                ),
             },
             Ev::Ouvre(c) => self.ouvre_fichier(c),
             Ev::Breezy(r) => self.breezy_lu(r),
@@ -364,6 +482,7 @@ impl App {
             Ev::Sous(c) => self.sous(c),
             Ev::Lu(j, r) => self.lu(j, r),
             Ev::Pret(Fen::Editeur, _, c) => self.editeur_pret(c),
+            Ev::Pret(Fen::Historique, _, Some(c)) => self.garde_prete(c),
             Ev::Pret(_, p, c) => self.pret_a_glisser(p, c),
             Ev::Glisse(Pour::Editeur { .. }, ok) => self.editeur_glisse(ok),
             Ev::Glisse(p, ok) => self.glissee(p, ok),
@@ -373,9 +492,38 @@ impl App {
                 } else {
                     self.reglages.dossier = Some(d);
                 }
-                self.garde_reglages();
+                self.applique_reglages();
             }
-            _ => {}
+            Ev::Raccourcis(pris) => self.raccourcis_poses(pris),
+            Ev::ToucheImpr => {
+                let a = self.reglages.impr_ecran;
+                self.action(if a.pro() && !self.pro() {
+                    Action::Barre
+                } else {
+                    a
+                });
+            }
+            Ev::ImprEcran { a_nous, voulu } => self.impr_ecran_posee(a_nous, voulu),
+            Ev::WinMajS(ok) => self.win_maj_s_posee(ok),
+            Ev::Demarrage { oui, voulu } => self.demarrage_pose(oui, voulu),
+            Ev::Saisie(f) => self.frappe_saisie(f),
+            Ev::Dossier(_, None) => {}
+            Ev::Historique(l) => self.historique_lu(l),
+            Ev::Apercu(n, i) => self.apercu_lu(n, i),
+            Ev::Efface(ok) => {
+                if !ok {
+                    self.erreur(
+                        "Impossible de supprimer",
+                        "Le fichier est ouvert dans une autre application.",
+                        false,
+                    );
+                }
+                self.historique_change();
+            }
+            Ev::Film(e) => self.film_dit(e),
+            Ev::Defile(e) => self.defile_dit(e),
+            Ev::Installation(e) => self.installation_dit(e),
+            Ev::Rien => {}
         }
     }
 
@@ -385,9 +533,13 @@ impl App {
         }
         match a {
             Action::Barre => self.bascule_barre(),
+            Action::Reglages => self.ouvre_reglages(false),
+            Action::Historique => self.ouvre_historique(),
+            // Le raccourci qui a lancé un film l'arrête.
+            Action::Video | Action::Gif if self.film.is_some() => self.arrete(Fen::Film),
+            Action::Defilante if self.defile.is_some() => self.arrete(Fen::Defilante),
             Action::Quitter => self.effets.push(Effet::Quitte),
-            a if a.capture() => self.capture(a),
-            _ => {}
+            a => self.capture(a),
         }
     }
 
@@ -418,7 +570,11 @@ impl App {
         }
         let e = self.ecran_du_pointeur();
         let pose = App::pose_haut(&e, barre::taille(), 0.0, Genre::Popup);
-        self.ouvre(Fen::Barre, Vue::Barre(Barre::new(self.pro(), self.reglages.retard)), pose);
+        self.ouvre(
+            Fen::Barre,
+            Vue::Barre(Barre::new(self.pro(), self.reglages.retard)),
+            pose,
+        );
         self.effets.push(Effet::Fond(Fen::Barre));
     }
 
@@ -440,7 +596,12 @@ impl App {
                 lignes.push(None);
             }
             for a in l {
-                let r = self.reglages.voulus(*a).first().map(|c| c.affiche()).unwrap_or_default();
+                let r = self
+                    .reglages
+                    .voulus(*a)
+                    .first()
+                    .map(|c| c.affiche())
+                    .unwrap_or_default();
                 lignes.push(Some((*a, r)));
             }
         }
@@ -455,17 +616,32 @@ impl App {
         let bord = 8.0 * e.k;
         let px = if droite { x - (l - 2.0 * m) } else { x };
         let py = if bas { y - (h - 2.0 * m) } else { y };
-        let px = px.min(t.droite() as f32 - (l - 2.0 * m) - bord).max(t.x as f32 + bord);
-        let py = py.min(t.bas() as f32 - (h - 2.0 * m) - bord).max(t.y as f32 + bord);
+        let px = px
+            .min(t.droite() as f32 - (l - 2.0 * m) - bord)
+            .max(t.x as f32 + bord);
+        let py = py
+            .min(t.bas() as f32 - (h - 2.0 * m) - bord)
+            .max(t.y as f32 + bord);
         let r = rect_px((px - m) as i32, (py - m) as i32, l as i32, h as i32);
-        let pose = Pose { r, k: e.k, genre: Genre::Popup, titre: "BreezyShot", min: None };
+        let pose = Pose {
+            r,
+            k: e.k,
+            genre: Genre::Popup,
+            titre: "BreezyShot",
+            min: None,
+        };
         self.ouvre(Fen::Menu, Vue::Menu(Menu::new(lignes, (droite, bas))), pose);
         self.effets.push(Effet::Fond(Fen::Menu));
     }
 
     pub fn annonce(&mut self, a: Annonce) {
         let e = self.ecran_du_pointeur();
-        let pose = App::pose_haut(&e, (bandeau::LARGEUR, bandeau::HAUTEUR), bandeau::HAUT, Genre::Flottant);
+        let pose = App::pose_haut(
+            &e,
+            (bandeau::LARGEUR, bandeau::HAUTEUR),
+            bandeau::HAUT,
+            Genre::Flottant,
+        );
         if let Some(Vue::Bandeau(b)) = self.vues.get_mut(&Fen::Bandeau) {
             b.remplace(a);
             self.sales.insert(Fen::Bandeau);
@@ -478,12 +654,22 @@ impl App {
         self.effets.push(Effet::Fond(Fen::Bandeau));
     }
     pub fn reussite(&mut self, texte: &str) {
-        self.annonce(Annonce { texte: texte.into(), ton: Ton::Succes, couleur: None, suite: None });
+        self.annonce(Annonce {
+            texte: texte.into(),
+            ton: Ton::Succes,
+            couleur: None,
+            suite: None,
+        });
     }
     pub fn erreur(&mut self, texte: &str, cause: impl Into<String>, dossier: bool) {
         let cause = cause.into();
         crate::journal::note(&format!("erreur : {texte} {cause}"));
-        self.annonce(Annonce { texte: texte.into(), ton: Ton::Erreur { cause, dossier }, couleur: None, suite: None });
+        self.annonce(Annonce {
+            texte: texte.into(),
+            ton: Ton::Erreur { cause, dossier },
+            couleur: None,
+            suite: None,
+        });
     }
 
     fn ouvre_decompte(&mut self, e: &Ecran, secondes: f32) {
@@ -504,16 +690,29 @@ impl App {
 
     pub fn garde_reglages(&mut self) -> bool {
         self.reglages.assure_une_sortie();
-        let ok = crate::modele::fichiers::remplace(&self.dossiers.fichier_reglages(), &self.reglages.ecrire()).is_ok();
+        let ok = crate::modele::fichiers::remplace(
+            &self.dossiers.fichier_reglages(),
+            &self.reglages.ecrire(),
+        )
+        .is_ok();
         self.habille();
         ok
     }
 
     pub fn dossier_images(&self) -> std::path::PathBuf {
-        self.reglages.dossier.clone().unwrap_or_else(|| self.dossiers.images.clone())
+        self.reglages
+            .dossier
+            .clone()
+            .unwrap_or_else(|| self.dossiers.images.clone())
+    }
+    pub fn dossier_films(&self) -> std::path::PathBuf {
+        self.reglages
+            .film_dossier
+            .clone()
+            .unwrap_or_else(|| self.dossier_images())
     }
     fn nom_fichier(&self, ms: i64) -> String {
-        crate::modele::fichiers::nom(&self.reglages.nom, &Date::de_ms(ms))
+        crate::modele::fichiers::nom(&self.reglages.nom, &Date::ici(ms))
     }
     fn maintenant(&self) -> i64 {
         temps::maintenant()

@@ -5,10 +5,15 @@ pub mod barre;
 pub mod cadre;
 pub mod decompte;
 pub mod editeur;
+pub mod epingle;
+pub mod film;
+pub mod historique;
+pub mod installateur;
 pub mod menu;
+pub mod reglages;
 pub mod vignettes;
-pub mod volet;
 pub mod voile;
+pub mod volet;
 
 use crate::anim::{borne, entree, sortie, Ressort};
 use crate::app::Msg;
@@ -67,7 +72,11 @@ impl Glisse {
         self.dedans = cible.is_some();
         self.dernier = cible.or(self.dernier);
         let a = ui.oui(id((i, "a")), cible.is_some(), Ressort::VIF);
-        let r = ui.anim_rect(id((i, self.tour)), self.dernier.unwrap_or_default(), Ressort::de(0.20, 0.10));
+        let r = ui.anim_rect(
+            id((i, self.tour)),
+            self.dernier.unwrap_or_default(),
+            Ressort::de(0.20, 0.10),
+        );
         (r, a)
     }
 }

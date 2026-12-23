@@ -23,7 +23,10 @@ pub fn encode(p: &Pixels, f: FormatImage) -> Result<Vec<u8>, String> {
 pub fn png(p: &Pixels, rgba: bool) -> Vec<u8> {
     let alpha = rgba || !p.opaque();
     let n = if alpha { 4 } else { 3 };
-    let fils = std::thread::available_parallelism().map(|n| n.get()).unwrap_or(4).clamp(1, 16);
+    let fils = std::thread::available_parallelism()
+        .map(|n| n.get())
+        .unwrap_or(4)
+        .clamp(1, 16);
     let mini = (1 << 20) / (p.l as usize * n).max(1) + 1;
     let hauteur = (p.h as usize).div_ceil(fils).max(mini);
     let bandes: Vec<(usize, usize)> = (0..(p.h as usize).div_ceil(hauteur))
@@ -37,7 +40,10 @@ pub fn png(p: &Pixels, rgba: bool) -> Vec<u8> {
             .enumerate()
             .map(|(i, &(a, b))| s.spawn(move || bande(p, a, b, n, i == der)))
             .collect();
-        faites = t.into_iter().map(|t| t.join().unwrap_or_default()).collect();
+        faites = t
+            .into_iter()
+            .map(|t| t.join().unwrap_or_default())
+            .collect();
     });
     let mut z = vec![0x78, 0x5E];
     let mut somme = 1u32;
@@ -98,7 +104,11 @@ fn bande(p: &Pixels, y0: usize, y1: usize, n: usize, fin: bool) -> (Vec<u8>, u32
         convertit(p.ligne(y0 as u32 - 1), n, &mut avant);
     }
     let (mut gauche, mut haut) = (vec![0u8; pas], vec![0u8; pas]);
-    let cout = |l: &[u8]| l.iter().map(|b| (*b as i8).unsigned_abs() as u64).sum::<u64>();
+    let cout = |l: &[u8]| {
+        l.iter()
+            .map(|b| (*b as i8).unsigned_abs() as u64)
+            .sum::<u64>()
+    };
     for y in y0..y1 {
         convertit(p.ligne(y as u32), n, &mut ici);
         for ((d, a), b) in haut.iter_mut().zip(&ici).zip(&avant) {
@@ -126,7 +136,11 @@ fn bande(p: &Pixels, y0: usize, y1: usize, n: usize, fin: bool) -> (Vec<u8>, u32
     let mut c = CompressorOxide::new(create_comp_flags_from_zip_params(4, 0, 0));
     let mut o = vec![0u8; brut.len() / 4 + 4096];
     let (mut lu, mut ecrit) = (0, 0);
-    let fond = if fin { TDEFLFlush::Finish } else { TDEFLFlush::Sync };
+    let fond = if fin {
+        TDEFLFlush::Finish
+    } else {
+        TDEFLFlush::Sync
+    };
     loop {
         let (etat, a, b) = compress(&mut c, &brut[lu..], &mut o[ecrit..], fond);
         lu += a;
@@ -165,14 +179,28 @@ fn adler_suite(un: u32, deux: u32, longueur: usize) -> u32 {
     let l = (longueur as u64 % MOD as u64) as u32;
     let (a1, b1, a2, b2) = (un & 0xFFFF, un >> 16, deux & 0xFFFF, deux >> 16);
     let a = (a1 + a2 + MOD - 1) % MOD;
-    let b = ((b1 as u64 + b2 as u64 + l as u64 * a1 as u64 + MOD as u64 * MOD as u64 - l as u64) % MOD as u64) as u32;
+    let b = ((b1 as u64 + b2 as u64 + l as u64 * a1 as u64 + MOD as u64 * MOD as u64 - l as u64)
+        % MOD as u64) as u32;
     (b << 16) | a
 }
 
+/// Taille d'un PNG d'après son en-tête, sans le décoder.
+pub fn taille_png(t: &[u8]) -> Option<(u32, u32)> {
+    if t.len() < 24 || !t.starts_with(b"\x89PNG\r\n\x1a\n") || &t[12..16] != b"IHDR" {
+        return None;
+    }
+    let m = |i: usize| u32::from_be_bytes([t[i], t[i + 1], t[i + 2], t[i + 3]]);
+    (m(16) > 0 && m(20) > 0).then(|| (m(16), m(20)))
+}
+
 pub fn lire_png(o: &[u8]) -> Option<Pixels> {
-    let limites = png::Limits { bytes: PIXELS_MAX as usize * 4 };
+    let limites = png::Limits {
+        bytes: PIXELS_MAX as usize * 4,
+    };
     let mut d = png::Decoder::new_with_limits(std::io::Cursor::new(o), limites);
-    d.set_transformations(png::Transformations::normalize_to_color8() | png::Transformations::ALPHA);
+    d.set_transformations(
+        png::Transformations::normalize_to_color8() | png::Transformations::ALPHA,
+    );
     let mut r = d.read_info().ok()?;
     let (l, h) = (r.info().width, r.info().height);
     if l == 0 || h == 0 || l as u64 * h as u64 > PIXELS_MAX {
@@ -183,9 +211,13 @@ pub fn lire_png(o: &[u8]) -> Option<Pixels> {
     b.truncate(i.buffer_size());
     match i.color_type {
         png::ColorType::Rgba => Some(Pixels::de_rgba(l, h, b)),
-        png::ColorType::GrayscaleAlpha => {
-            Some(Pixels::de_rgba(l, h, b.chunks_exact(2).flat_map(|p| [p[0], p[0], p[0], p[1]]).collect()))
-        }
+        png::ColorType::GrayscaleAlpha => Some(Pixels::de_rgba(
+            l,
+            h,
+            b.chunks_exact(2)
+                .flat_map(|p| [p[0], p[0], p[0], p[1]])
+                .collect(),
+        )),
         _ => None,
     }
 }
@@ -198,7 +230,9 @@ fn en_rvb(p: &Pixels) -> Vec<u8> {
         plein = p.sur_fond(BLANC);
         &plein
     };
-    p.o.chunks_exact(4).flat_map(|p| [p[2], p[1], p[0]]).collect()
+    p.o.chunks_exact(4)
+        .flat_map(|p| [p[2], p[1], p[0]])
+        .collect()
 }
 
 pub fn jpg(p: &Pixels, qualite: u8) -> Option<Vec<u8>> {
@@ -207,7 +241,8 @@ pub fn jpg(p: &Pixels, qualite: u8) -> Option<Vec<u8>> {
     let mut e = jpeg_encoder::Encoder::new(&mut o, qualite);
     // Couleurs en pleine définition : le texte coloré reste net.
     e.set_sampling_factor(jpeg_encoder::SamplingFactor::F_1_1);
-    e.encode(&en_rvb(p), l, h, jpeg_encoder::ColorType::Rgb).ok()?;
+    e.encode(&en_rvb(p), l, h, jpeg_encoder::ColorType::Rgb)
+        .ok()?;
     Some(o)
 }
 
@@ -218,9 +253,11 @@ pub fn webp(p: &Pixels) -> Option<Vec<u8>> {
     let mut o = Vec::new();
     let e = image_webp::WebPEncoder::new(&mut o);
     if p.opaque() {
-        e.encode(&en_rvb(p), p.l, p.h, image_webp::ColorType::Rgb8).ok()?;
+        e.encode(&en_rvb(p), p.l, p.h, image_webp::ColorType::Rgb8)
+            .ok()?;
     } else {
-        e.encode(&p.rgba(), p.l, p.h, image_webp::ColorType::Rgba8).ok()?;
+        e.encode(&p.rgba(), p.l, p.h, image_webp::ColorType::Rgba8)
+            .ok()?;
     }
     Some(o)
 }
@@ -287,7 +324,12 @@ mod tests {
         for y in 0..h {
             for x in 0..l {
                 let a = if alpha && x < 3 { 0 } else { 255 };
-                o.extend_from_slice(&[(x * 7 + y) as u8, (y * 3) as u8, ((x / 8 + y / 8) % 2 * 200) as u8, a]);
+                o.extend_from_slice(&[
+                    (x * 7 + y) as u8,
+                    (y * 3) as u8,
+                    ((x / 8 + y / 8) % 2 * 200) as u8,
+                    a,
+                ]);
             }
         }
         Pixels::de_rgba(l, h, o)
@@ -295,7 +337,12 @@ mod tests {
 
     #[test]
     fn png_aller_retour() {
-        for (l, h, a) in [(1, 1, false), (640, 1700, false), (1000, 1300, true), (3, 5000, true)] {
+        for (l, h, a) in [
+            (1, 1, false),
+            (640, 1700, false),
+            (1000, 1300, true),
+            (3, 5000, true),
+        ] {
             let p = motif(l, h, a);
             for rgba in [false, true] {
                 let o = png(&p, rgba);

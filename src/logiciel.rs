@@ -38,11 +38,16 @@ fn coul(c: Couleur) -> sk::Color {
 }
 
 fn arrets(a: &[(f32, Couleur)]) -> Vec<sk::GradientStop> {
-    a.iter().map(|(p, c)| sk::GradientStop::new(*p, coul(*c))).collect()
+    a.iter()
+        .map(|(p, c)| sk::GradientStop::new(*p, coul(*c)))
+        .collect()
 }
 
 fn peinture(p: &Pinceau) -> sk::Paint<'static> {
-    let mut q = sk::Paint { anti_alias: true, ..Default::default() };
+    let mut q = sk::Paint {
+        anti_alias: true,
+        ..Default::default()
+    };
     match p {
         Pinceau::Uni(c) => q.set_color(coul(*c)),
         Pinceau::Lineaire { de, a, arrets: s } => {
@@ -53,7 +58,9 @@ fn peinture(p: &Pinceau) -> sk::Paint<'static> {
                 sk::SpreadMode::Pad,
                 sk::Transform::identity(),
             )
-            .unwrap_or_else(|| sk::Shader::SolidColor(coul(s.last().map(|x| x.1).unwrap_or_default())));
+            .unwrap_or_else(|| {
+                sk::Shader::SolidColor(coul(s.last().map(|x| x.1).unwrap_or_default()))
+            });
         }
         Pinceau::Radial { c, r, arrets: s } => {
             let o = sk::Point::from_xy(c.x, c.y);
@@ -66,7 +73,9 @@ fn peinture(p: &Pinceau) -> sk::Paint<'static> {
                 sk::SpreadMode::Pad,
                 sk::Transform::identity(),
             )
-            .unwrap_or_else(|| sk::Shader::SolidColor(coul(s.last().map(|x| x.1).unwrap_or_default())));
+            .unwrap_or_else(|| {
+                sk::Shader::SolidColor(coul(s.last().map(|x| x.1).unwrap_or_default()))
+            });
         }
     }
     q
@@ -76,7 +85,10 @@ fn peinture(p: &Pinceau) -> sk::Paint<'static> {
 fn masque_encre(e: &Encre, l: u32, h: u32, m: &Affine, dans: Option<&sk::Mask>) -> sk::Mask {
     let couvre = |v: &[(Chemin, f32)]| {
         let mut px = sk::Pixmap::new(l, h).expect("taille");
-        let p = sk::Paint { anti_alias: true, ..Default::default() };
+        let p = sk::Paint {
+            anti_alias: true,
+            ..Default::default()
+        };
         for (c, large) in v {
             let Some(ch) = chemin_sk(c) else { continue };
             if *large > 0.0 {
@@ -88,11 +100,19 @@ fn masque_encre(e: &Encre, l: u32, h: u32, m: &Affine, dans: Option<&sk::Mask>) 
         px
     };
     let mut k = sk::Mask::new(l, h).expect("masque");
-    for (o, p) in k.data_mut().iter_mut().zip(couvre(&e.traces).data().chunks_exact(4)) {
+    for (o, p) in k
+        .data_mut()
+        .iter_mut()
+        .zip(couvre(&e.traces).data().chunks_exact(4))
+    {
         *o = p[3];
     }
     if !e.gommes.is_empty() {
-        for (o, p) in k.data_mut().iter_mut().zip(couvre(&e.gommes).data().chunks_exact(4)) {
+        for (o, p) in k
+            .data_mut()
+            .iter_mut()
+            .zip(couvre(&e.gommes).data().chunks_exact(4))
+        {
             *o = (*o as u32 * (255 - p[3] as u32) / 255) as u8;
         }
     }
@@ -121,7 +141,9 @@ impl Default for Logiciel {
 
 impl Logiciel {
     pub fn new() -> Logiciel {
-        Logiciel { images: RefCell::default() }
+        Logiciel {
+            images: RefCell::default(),
+        }
     }
 
     fn image(&self, i: &Img) -> Option<Rc<sk::Pixmap>> {
@@ -129,7 +151,10 @@ impl Logiciel {
         if let Some(r) = self.images.borrow().get(&p.id) {
             return Some(r.clone());
         }
-        let r = Rc::new(sk::Pixmap::from_vec(p.o.clone(), sk::IntSize::from_wh(p.l, p.h)?)?);
+        let r = Rc::new(sk::Pixmap::from_vec(
+            p.o.clone(),
+            sk::IntSize::from_wh(p.l, p.h)?,
+        )?);
         self.images.borrow_mut().insert(p.id, r.clone());
         Some(r)
     }
@@ -142,7 +167,10 @@ impl Logiciel {
             o.colle(f, 0, 0);
             base.data_mut().copy_from_slice(&o.o);
         }
-        let mut couches = vec![Couche { px: base, opacite: 1.0 }];
+        let mut couches = vec![Couche {
+            px: base,
+            opacite: 1.0,
+        }];
         let mut masques: Vec<Option<sk::Mask>> = vec![None];
         let mut m = Affine::ID;
         for c in cmds {
@@ -154,19 +182,24 @@ impl Logiciel {
                     let mut q = peinture(p);
                     q.shader.transform(mat(&m));
                     let px = &mut couches.last_mut().expect("couche").px;
-                    let tout = sk::Rect::from_xywh(0.0, 0.0, l.max(1) as f32, h.max(1) as f32).expect("rectangle");
+                    let tout = sk::Rect::from_xywh(0.0, 0.0, l.max(1) as f32, h.max(1) as f32)
+                        .expect("rectangle");
                     px.fill_rect(tout, &q, sk::Transform::identity(), Some(&k));
                 }
                 Cmd::Surligner(f, c) => {
                     let e = match f {
                         Forme::Encre(e) => (**e).clone(),
-                        f => Encre { traces: vec![(f.en_chemin(), 0.0)], gommes: vec![] },
+                        f => Encre {
+                            traces: vec![(f.en_chemin(), 0.0)],
+                            gommes: vec![],
+                        },
                     };
                     let k = masque_encre(&e, l.max(1), h.max(1), &m, masque);
                     let mut q = peinture(&Pinceau::Uni(*c));
                     q.blend_mode = sk::BlendMode::Darken;
                     let px = &mut couches.last_mut().expect("couche").px;
-                    let tout = sk::Rect::from_xywh(0.0, 0.0, l.max(1) as f32, h.max(1) as f32).expect("rectangle");
+                    let tout = sk::Rect::from_xywh(0.0, 0.0, l.max(1) as f32, h.max(1) as f32)
+                        .expect("rectangle");
                     px.fill_rect(tout, &q, sk::Transform::identity(), Some(&k));
                 }
                 Cmd::Remplir(f, p) => {
@@ -181,31 +214,70 @@ impl Logiciel {
                         px.stroke_path(&ch, &peinture(p), &trait_sk(t), mat(&m), masque);
                     }
                 }
-                Cmd::Image { src, de, vers, rayon, opacite, filtre } => {
+                Cmd::Image {
+                    src,
+                    de,
+                    vers,
+                    rayon,
+                    opacite,
+                    filtre,
+                } => {
                     let Some(i) = self.image(src) else { continue };
                     let de = de.unwrap_or(rect(0.0, 0.0, i.width() as f32, i.height() as f32));
                     let px = &mut couches.last_mut().expect("couche").px;
-                    dessine_image(px, &i, src, de, *vers, *rayon, *opacite, *filtre, &m, masque, true);
+                    dessine_image(
+                        px, &i, src, de, *vers, *rayon, *opacite, *filtre, &m, masque, true,
+                    );
                 }
                 Cmd::Neuf { src, bloc, vers, k } => {
                     let img = Img::Px(src.clone());
                     let Some(i) = self.image(&img) else { continue };
                     let px = &mut couches.last_mut().expect("couche").px;
                     for (de, a) in tranches(src, *bloc, *vers, *k) {
-                        dessine_image(px, &i, &img, de, a, 0.0, 1.0, Filtre::Lisse, &m, masque, false);
+                        dessine_image(
+                            px,
+                            &i,
+                            &img,
+                            de,
+                            a,
+                            0.0,
+                            1.0,
+                            Filtre::Lisse,
+                            &m,
+                            masque,
+                            false,
+                        );
                     }
                 }
                 Cmd::Texte { mise, en, pinceau } => {
-                    let Some(n) = mise.natif.downcast_ref::<Glyphes>() else { continue };
+                    let Some(n) = mise.natif.downcast_ref::<Glyphes>() else {
+                        continue;
+                    };
                     let p = peinture(&pinceau.clone().transforme(&Affine::deplace(-en.x, -en.y)));
                     let mm = Affine::deplace(en.x, en.y).puis(m);
                     let px = &mut couches.last_mut().expect("couche").px;
                     for (g, x, y) in &n.places {
                         let k = n.k;
-                        let t = Affine { a: k, b: 0.0, c: 0.0, d: -k, e: *x, f: *y }.puis(mm);
+                        let t = Affine {
+                            a: k,
+                            b: 0.0,
+                            c: 0.0,
+                            d: -k,
+                            e: *x,
+                            f: *y,
+                        }
+                        .puis(mm);
                         // Le dégradé est en unités de la toile, le glyphe en unités de police.
                         let mut q = p.clone();
-                        q.shader.transform(mat(&Affine { a: k, b: 0.0, c: 0.0, d: -k, e: *x, f: *y }.inverse()));
+                        q.shader.transform(mat(&Affine {
+                            a: k,
+                            b: 0.0,
+                            c: 0.0,
+                            d: -k,
+                            e: *x,
+                            f: *y,
+                        }
+                        .inverse()));
                         px.fill_path(g, &q, sk::FillRule::Winding, mat(&t), masque);
                     }
                 }
@@ -235,7 +307,10 @@ impl Logiciel {
                 Cmd::FinGroupe => {
                     if couches.len() > 1 {
                         let c = couches.pop().expect("couche");
-                        let p = sk::PixmapPaint { opacity: c.opacite, ..Default::default() };
+                        let p = sk::PixmapPaint {
+                            opacity: c.opacite,
+                            ..Default::default()
+                        };
                         let px = &mut couches.last_mut().expect("couche").px;
                         px.draw_pixmap(0, 0, c.px.as_ref(), &p, sk::Transform::identity(), None);
                     }
@@ -258,7 +333,19 @@ impl Logiciel {
                     let ch = chemin_sk(&Chemin::arrondi(*r, [*rayon; 4])).expect("tracé");
                     k.fill_path(&ch, sk::FillRule::Winding, true, mat(&m));
                     let de = rect(0.0, 0.0, i.width() as f32, i.height() as f32);
-                    dessine_image(px, &i, &img, de, vers, 0.0, 1.0, Filtre::Lisse, &m, Some(&k), true);
+                    dessine_image(
+                        px,
+                        &i,
+                        &img,
+                        de,
+                        vers,
+                        0.0,
+                        1.0,
+                        Filtre::Lisse,
+                        &m,
+                        Some(&k),
+                        true,
+                    );
                     self.images.borrow_mut().remove(&img.id());
                 }
             }
@@ -266,7 +353,14 @@ impl Logiciel {
         while couches.len() > 1 {
             let c = couches.pop().expect("couche");
             let px = &mut couches.last_mut().expect("couche").px;
-            px.draw_pixmap(0, 0, c.px.as_ref(), &Default::default(), sk::Transform::identity(), None);
+            px.draw_pixmap(
+                0,
+                0,
+                c.px.as_ref(),
+                &Default::default(),
+                sk::Transform::identity(),
+                None,
+            );
         }
         let px = couches.pop().expect("couche").px;
         Pixels::de_octets(l.max(1), h.max(1), px.take())
@@ -323,7 +417,14 @@ fn dessine_image(
     }
     let i = reduite.as_ref().unwrap_or(i);
     let (kx, ky) = (vers.l / de.l, vers.h / de.h);
-    let t = Affine { a: kx, b: 0.0, c: 0.0, d: ky, e: vers.x - de.x * kx, f: vers.y - de.y * ky };
+    let t = Affine {
+        a: kx,
+        b: 0.0,
+        c: 0.0,
+        d: ky,
+        e: vers.x - de.x * kx,
+        f: vers.y - de.y * ky,
+    };
     let qualite = match filtre {
         Filtre::Net => sk::FilterQuality::Nearest,
         _ => sk::FilterQuality::Bilinear,
@@ -353,7 +454,16 @@ struct Police {
 pub struct PolicesLogicielles {
     polices: RefCell<HashMap<String, Option<Rc<Police>>>>,
     #[allow(clippy::type_complexity)]
-    garde: RefCell<HashMap<(String, (Famille, u32, u16, bool, Aligne, u32, bool), Option<u32>), Rc<Mise>>>,
+    garde: RefCell<
+        HashMap<
+            (
+                String,
+                (Famille, u32, u16, bool, Aligne, u32, bool),
+                Option<u32>,
+            ),
+            Rc<Mise>,
+        >,
+    >,
 }
 
 impl Default for PolicesLogicielles {
@@ -393,7 +503,10 @@ struct Pose {
 
 impl PolicesLogicielles {
     pub fn new() -> Self {
-        PolicesLogicielles { polices: RefCell::default(), garde: RefCell::default() }
+        PolicesLogicielles {
+            polices: RefCell::default(),
+            garde: RefCell::default(),
+        }
     }
 
     fn police(&self, st: &Style) -> Option<Rc<Police>> {
@@ -404,7 +517,11 @@ impl PolicesLogicielles {
             551..=650 => "SemiBold",
             _ => "Bold",
         };
-        let it = if st.italique || st.famille == Famille::Main { "Italic" } else { "" };
+        let it = if st.italique || st.famille == Famille::Main {
+            "Italic"
+        } else {
+            ""
+        };
         let inter = |f: &str| {
             let nom = match (poids, it) {
                 ("Regular", "Italic") => "Italic".to_string(),
@@ -413,10 +530,18 @@ impl PolicesLogicielles {
             format!("/usr/share/fonts/opentype/inter/{f}-{nom}.otf")
         };
         let gras = st.graisse > 550;
-        let secours = if gras { "DejaVuSans-Bold" } else { "DejaVuSans" };
+        let secours = if gras {
+            "DejaVuSans-Bold"
+        } else {
+            "DejaVuSans"
+        };
         let liste = match st.famille {
             Famille::Interface | Famille::Chiffres | Famille::Main => vec![
-                if st.corps > 21.0 { inter("InterDisplay") } else { inter("Inter") },
+                if st.corps > 21.0 {
+                    inter("InterDisplay")
+                } else {
+                    inter("Inter")
+                },
                 inter("Inter"),
                 format!("/usr/share/fonts/truetype/dejavu/{secours}.ttf"),
             ],
@@ -440,7 +565,10 @@ impl PolicesLogicielles {
                 .or_insert_with(|| {
                     let donnees = std::fs::read(&f).ok()?;
                     Face::from_slice(&donnees, 0)?;
-                    Some(Rc::new(Police { donnees, traces: RefCell::default() }))
+                    Some(Rc::new(Police {
+                        donnees,
+                        traces: RefCell::default(),
+                    }))
                 })
                 .clone();
             if p.is_some() {
@@ -456,7 +584,11 @@ impl PolicesLogicielles {
         b.guess_segment_properties();
         let mut traits = vec![];
         if st.famille == Famille::Chiffres {
-            traits.push(rustybuzz::Feature::new(ttf_parser::Tag::from_bytes(b"tnum"), 1, ..));
+            traits.push(rustybuzz::Feature::new(
+                ttf_parser::Tag::from_bytes(b"tnum"),
+                1,
+                ..,
+            ));
         }
         let g = rustybuzz::shape(face, &traits, b);
         g.glyph_infos()
@@ -475,7 +607,11 @@ impl PolicesLogicielles {
 
 impl Polices for PolicesLogicielles {
     fn mettre(&self, texte: &str, st: &Style, largeur: Option<f32>) -> Rc<Mise> {
-        let cle = (texte.to_string(), st.cle(), largeur.map(|l| (l * 16.0) as u32));
+        let cle = (
+            texte.to_string(),
+            st.cle(),
+            largeur.map(|l| (l * 16.0) as u32),
+        );
         if let Some(m) = self.garde.borrow().get(&cle) {
             return m.clone();
         }
@@ -486,11 +622,18 @@ impl Polices for PolicesLogicielles {
                 l: 0.0,
                 h: st.corps * 1.33,
                 lignes: vec![],
-                natif: Box::new(Glyphes { places: vec![], k: 1.0 }),
+                natif: Box::new(Glyphes {
+                    places: vec![],
+                    k: 1.0,
+                }),
             })
         };
-        let Some(police) = self.police(st) else { return vide() };
-        let Some(face) = Face::from_slice(&police.donnees, 0) else { return vide() };
+        let Some(police) = self.police(st) else {
+            return vide();
+        };
+        let Some(face) = Face::from_slice(&police.donnees, 0) else {
+            return vide();
+        };
         let k = st.corps / face.units_per_em() as f32;
         // Métriques de Segoe UI : les hauteurs des aperçus sont celles de Windows.
         let naturelle = st.corps * 1.33;
@@ -598,7 +741,16 @@ impl Polices for PolicesLogicielles {
             }
             let bout = f - texte[*d..*f].len() + texte[*d..*f].trim_end_matches(['\n', '\r']).len();
             bornes.push((bout, x));
-            lignes.push(Ligne { debut: *d, fin: *f, x: x0, y, l, h: hl, base, bornes });
+            lignes.push(Ligne {
+                debut: *d,
+                fin: *f,
+                x: x0,
+                y,
+                l,
+                h: hl,
+                base,
+                bornes,
+            });
         }
         let m = Rc::new(Mise {
             texte: texte.into(),
@@ -645,7 +797,10 @@ mod tests {
         assert_eq!(un.lignes.len(), 1);
         let deux = f.mettre("Copier automatiquement", &st, Some(un.l * 0.8));
         assert_eq!(deux.lignes.len(), 2);
-        assert_eq!(&deux.texte[deux.lignes[1].debut..deux.lignes[1].fin], "automatiquement");
+        assert_eq!(
+            &deux.texte[deux.lignes[1].debut..deux.lignes[1].fin],
+            "automatiquement"
+        );
         let court = f.mettre("Copier automatiquement", &st.coupe(), Some(60.0));
         assert!(court.l <= 60.5 && court.lignes.len() == 1);
     }
@@ -673,5 +828,7 @@ pub fn png(p: &Pixels, chemin: &str) {
     e.set_color(png::ColorType::Rgba);
     e.set_depth(png::BitDepth::Eight);
     e.set_compression(png::Compression::Fast);
-    e.write_header().and_then(|mut w| w.write_image_data(&p.rgba())).expect("png");
+    e.write_header()
+        .and_then(|mut w| w.write_image_data(&p.rgba()))
+        .expect("png");
 }

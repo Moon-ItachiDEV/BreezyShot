@@ -36,7 +36,10 @@ impl Gpu {
         unsafe {
             let mut fait = None;
             let mut erreur = None;
-            for (genre, logiciel) in [(D3D_DRIVER_TYPE_HARDWARE, false), (D3D_DRIVER_TYPE_WARP, true)] {
+            for (genre, logiciel) in [
+                (D3D_DRIVER_TYPE_HARDWARE, false),
+                (D3D_DRIVER_TYPE_WARP, true),
+            ] {
                 let mut d = None;
                 let mut c = None;
                 let r = D3D11CreateDevice(
@@ -44,7 +47,12 @@ impl Gpu {
                     genre,
                     HMODULE::default(),
                     D3D11_CREATE_DEVICE_BGRA_SUPPORT,
-                    Some(&[D3D_FEATURE_LEVEL_11_1, D3D_FEATURE_LEVEL_11_0, D3D_FEATURE_LEVEL_10_1, D3D_FEATURE_LEVEL_10_0]),
+                    Some(&[
+                        D3D_FEATURE_LEVEL_11_1,
+                        D3D_FEATURE_LEVEL_11_0,
+                        D3D_FEATURE_LEVEL_10_1,
+                        D3D_FEATURE_LEVEL_10_0,
+                    ]),
                     D3D11_SDK_VERSION,
                     Some(&mut d),
                     None,
@@ -60,17 +68,30 @@ impl Gpu {
                     Err(e) => erreur = Some(e),
                 }
             }
-            let (d3d, ctx, logiciel) = fait.ok_or_else(|| erreur.unwrap_or_else(windows::core::Error::empty))?;
+            let (d3d, ctx, logiciel) =
+                fait.ok_or_else(|| erreur.unwrap_or_else(windows::core::Error::empty))?;
             // Les fils de capture copient pendant que l'interface dessine.
-            let _ = ctx.cast::<ID3D11Multithread>()?.SetMultithreadProtected(true);
+            let _ = ctx
+                .cast::<ID3D11Multithread>()?
+                .SetMultithreadProtected(true);
             let dxgi: IDXGIDevice1 = d3d.cast()?;
             let _ = dxgi.SetMaximumFrameLatency(1);
             let adaptateur: IDXGIAdapter1 = dxgi.GetAdapter()?.cast()?;
             let usine: IDXGIFactory2 = adaptateur.GetParent()?;
-            let d2d_usine: ID2D1Factory1 = D2D1CreateFactory(D2D1_FACTORY_TYPE_MULTI_THREADED, None)?;
+            let d2d_usine: ID2D1Factory1 =
+                D2D1CreateFactory(D2D1_FACTORY_TYPE_MULTI_THREADED, None)?;
             let d2d = d2d_usine.CreateDevice(&dxgi)?;
             let dcomp: IDCompositionDevice = DCompositionCreateDevice(&dxgi)?;
-            Ok(Gpu { d3d, ctx, adaptateur, usine, d2d_usine, d2d, dcomp, logiciel })
+            Ok(Gpu {
+                d3d,
+                ctx,
+                adaptateur,
+                usine,
+                d2d_usine,
+                d2d,
+                dcomp,
+                logiciel,
+            })
         }
     }
 
@@ -101,7 +122,10 @@ impl Surface {
                 Width: l.max(1),
                 Height: h.max(1),
                 Format: DXGI_FORMAT_B8G8R8A8_UNORM,
-                SampleDesc: DXGI_SAMPLE_DESC { Count: 1, Quality: 0 },
+                SampleDesc: DXGI_SAMPLE_DESC {
+                    Count: 1,
+                    Quality: 0,
+                },
                 BufferUsage: DXGI_USAGE_RENDER_TARGET_OUTPUT,
                 BufferCount: 2,
                 Scaling: DXGI_SCALING_STRETCH,
@@ -115,7 +139,14 @@ impl Surface {
             visuel.SetContent(&chaine)?;
             cible.SetRoot(&visuel)?;
             g.dcomp.Commit()?;
-            Ok(Surface { chaine, _cible: cible, _visuel: visuel, l: l.max(1), h: h.max(1), toile: None })
+            Ok(Surface {
+                chaine,
+                _cible: cible,
+                _visuel: visuel,
+                l: l.max(1),
+                h: h.max(1),
+                toile: None,
+            })
         }
     }
 
@@ -125,7 +156,10 @@ impl Surface {
             return Ok(());
         }
         self.toile = None;
-        unsafe { self.chaine.ResizeBuffers(0, l, h, DXGI_FORMAT_UNKNOWN, DXGI_SWAP_CHAIN_FLAG(0))? };
+        unsafe {
+            self.chaine
+                .ResizeBuffers(0, l, h, DXGI_FORMAT_UNKNOWN, DXGI_SWAP_CHAIN_FLAG(0))?
+        };
         (self.l, self.h) = (l, h);
         Ok(())
     }

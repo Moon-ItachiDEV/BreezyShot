@@ -44,7 +44,11 @@ trait Nomme: Sized + Copy + 'static {
     const NOMS: &'static [(Self, &'static str)];
     fn egal(&self, o: &Self) -> bool;
     fn cle(&self) -> &'static str {
-        Self::NOMS.iter().find(|x| x.0.egal(self)).map(|x| x.1).unwrap_or("")
+        Self::NOMS
+            .iter()
+            .find(|x| x.0.egal(self))
+            .map(|x| x.1)
+            .unwrap_or("")
     }
     fn de(v: &Value) -> Option<Self> {
         let t = v.as_str()?;
@@ -199,7 +203,11 @@ impl Reglages {
         };
         let oui = |c: &str, d: bool| prend(c).as_bool().unwrap_or(d);
         let nombre = |c: &str, max: u32, d: u32| {
-            prend(c).as_f64().filter(|n| *n >= 0.0 && *n <= max as f64).map(|n| n as u32).unwrap_or(d)
+            prend(c)
+                .as_f64()
+                .filter(|n| *n >= 0.0 && *n <= max as f64)
+                .map(|n| n as u32)
+                .unwrap_or(d)
         };
         let action = |v: &Value| v.as_str().and_then(Action::de_cle);
 
@@ -210,7 +218,10 @@ impl Reglages {
         for a in Action::AVEC_RACCOURCI {
             let l = lus.and_then(|o| o.get(a.cle())).and_then(Value::as_array);
             let Some(l) = l else { continue };
-            let mut l: Vec<String> = l.iter().filter_map(|v| v.as_str().map(str::to_string)).collect();
+            let mut l: Vec<String> = l
+                .iter()
+                .filter_map(|v| v.as_str().map(str::to_string))
+                .collect();
             if l.iter().any(|t| Combi::lire(t) == impr) {
                 herite = herite.or(Some(a));
                 l.retain(|t| Combi::lire(t) != impr);
@@ -221,13 +232,18 @@ impl Reglages {
         for a in Action::AVEC_RACCOURCI {
             if lus.is_some_and(|o| !o.contains_key(a.cle())) {
                 let d = Combi::lire(raccourci_defaut(a));
-                let pris = r.raccourcis.iter().any(|(b, l)| *b != a && l.iter().any(|t| Combi::lire(t) == d));
+                let pris = r
+                    .raccourcis
+                    .iter()
+                    .any(|(b, l)| *b != a && l.iter().any(|t| Combi::lire(t) == d));
                 if pris {
                     r.raccourcis.insert(a, Vec::new());
                 }
             }
         }
-        r.impr_ecran = action(prend("impr_ecran_ouvre")).or(herite).unwrap_or(r.impr_ecran);
+        r.impr_ecran = action(prend("impr_ecran_ouvre"))
+            .or(herite)
+            .unwrap_or(r.impr_ecran);
         r.win_maj_s = action(prend("win_maj_s_ouvre"));
         r.copier = oui("copier_apres_capture", true);
         r.enregistrer = oui("enregistrer_apres_capture", false);
@@ -288,14 +304,23 @@ impl Reglages {
             Some(c) => Value::String(c.to_string_lossy().into_owned()),
             None => Value::Null,
         };
-        let version = m.get("version").and_then(Value::as_u64).unwrap_or(0).max(VERSION);
+        let version = m
+            .get("version")
+            .and_then(Value::as_u64)
+            .unwrap_or(0)
+            .max(VERSION);
         for (a, l) in &self.raccourcis {
             pose(&mut m, &format!("raccourcis/{}", a.cle()), json!(l));
         }
         for (c, v) in [
             ("version", json!(version)),
             ("impr_ecran_ouvre", json!(self.impr_ecran.cle())),
-            ("win_maj_s_ouvre", self.win_maj_s.map(|a| json!(a.cle())).unwrap_or(Value::Null)),
+            (
+                "win_maj_s_ouvre",
+                self.win_maj_s
+                    .map(|a| json!(a.cle()))
+                    .unwrap_or(Value::Null),
+            ),
             ("copier_apres_capture", json!(self.copier)),
             ("enregistrer_apres_capture", json!(self.enregistrer)),
             ("format_image", json!(self.format.cle())),
@@ -327,7 +352,12 @@ impl Reglages {
     pub fn voulus(&self, a: Action) -> Vec<Combi> {
         self.raccourcis
             .get(&a)
-            .map(|l| l.iter().filter_map(|t| Combi::lire(t)).filter(|c| c.verifie().is_ok()).collect())
+            .map(|l| {
+                l.iter()
+                    .filter_map(|t| Combi::lire(t))
+                    .filter(|c| c.verifie().is_ok())
+                    .collect()
+            })
             .unwrap_or_default()
     }
 }
@@ -338,12 +368,18 @@ mod tests {
 
     #[test]
     fn aller_retour_et_cles_inconnues() {
-        let mut r = Reglages::lire(br#"{"version":14,"futur":{"a":1},"vignette":{"rebond":3},"theme":"sombre"}"#).unwrap();
+        let mut r = Reglages::lire(
+            br#"{"version":14,"futur":{"a":1},"vignette":{"rebond":3},"theme":"sombre"}"#,
+        )
+        .unwrap();
         assert_eq!(r.allure, Allure::Sombre);
         r.vignette_duree = 20;
         r.dossier = Some("D:\\Captures".into());
         let lu = Reglages::lire(&r.ecrire()).unwrap();
-        assert_eq!((lu.vignette_duree, lu.allure, lu.dossier.clone()), (20, Allure::Sombre, r.dossier.clone()));
+        assert_eq!(
+            (lu.vignette_duree, lu.allure, lu.dossier.clone()),
+            (20, Allure::Sombre, r.dossier.clone())
+        );
         assert_eq!(lu.brut["futur"]["a"], 1);
         assert_eq!(lu.brut["vignette"]["rebond"], 3);
         assert_eq!(lu.brut["version"], 14);
@@ -357,7 +393,10 @@ mod tests {
         )
         .unwrap();
         let d = Reglages::default();
-        assert_eq!((r.vignette_duree, r.coin, r.nom.as_str(), r.gardes), (6, d.coin, d.nom.as_str(), 50));
+        assert_eq!(
+            (r.vignette_duree, r.coin, r.nom.as_str(), r.gardes),
+            (6, d.coin, d.nom.as_str(), 50)
+        );
         assert!(r.copier && !r.vignette && !r.son);
         for t in ["", "[]", "{", "\"a\""] {
             assert!(Reglages::lire(t.as_bytes()).is_none());
@@ -373,7 +412,10 @@ mod tests {
         .unwrap();
         assert_eq!(r.impr_ecran, Action::PleinEcran);
         assert_eq!(r.raccourcis[&Action::PleinEcran], ["Ctrl+Maj+2"]);
-        assert!(r.raccourcis[&Action::Historique].is_empty(), "déjà donné à Fenêtre");
+        assert!(
+            r.raccourcis[&Action::Historique].is_empty(),
+            "déjà donné à Fenêtre"
+        );
         assert!(r.raccourcis[&Action::DerniereZone].is_empty());
         assert_eq!(r.raccourcis[&Action::Texte], ["Ctrl+Maj+T"]);
         assert!(r.copier, "une sortie au moins");

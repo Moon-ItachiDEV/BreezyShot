@@ -47,16 +47,25 @@ impl Style {
         }
     }
     pub const fn centre(self) -> Style {
-        Style { aligne: Aligne::Centre, ..self }
+        Style {
+            aligne: Aligne::Centre,
+            ..self
+        }
     }
     pub const fn droite(self) -> Style {
-        Style { aligne: Aligne::Droite, ..self }
+        Style {
+            aligne: Aligne::Droite,
+            ..self
+        }
     }
     pub const fn gras(self, graisse: u16) -> Style {
         Style { graisse, ..self }
     }
     pub const fn coupe(self) -> Style {
-        Style { coupe: true, ..self }
+        Style {
+            coupe: true,
+            ..self
+        }
     }
     pub const fn famille(self, famille: Famille) -> Style {
         Style { famille, ..self }

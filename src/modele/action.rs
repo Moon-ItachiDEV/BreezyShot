@@ -23,8 +23,18 @@ use Action::*;
 
 impl Action {
     /// Celles qui ont un raccourci, dans l'ordre du menu et des Réglages.
-    pub const AVEC_RACCOURCI: [Action; 10] =
-        [Zone, PleinEcran, Fenetre, DerniereZone, Pipette, Defilante, Texte, Video, Gif, Historique];
+    pub const AVEC_RACCOURCI: [Action; 10] = [
+        Zone,
+        PleinEcran,
+        Fenetre,
+        DerniereZone,
+        Pipette,
+        Defilante,
+        Texte,
+        Video,
+        Gif,
+        Historique,
+    ];
 
     pub fn cle(self) -> &'static str {
         match self {
@@ -45,7 +55,10 @@ impl Action {
     }
 
     pub fn de_cle(t: &str) -> Option<Action> {
-        Self::AVEC_RACCOURCI.into_iter().chain([Barre, Reglages, Quitter]).find(|a| a.cle() == t)
+        Self::AVEC_RACCOURCI
+            .into_iter()
+            .chain([Barre, Reglages, Quitter])
+            .find(|a| a.cle() == t)
     }
 
     pub fn nom(self) -> &'static str {
@@ -117,7 +130,10 @@ mod tests {
 
     #[test]
     fn les_cles_se_relisent() {
-        for a in Action::AVEC_RACCOURCI.into_iter().chain([Barre, Reglages, Quitter]) {
+        for a in Action::AVEC_RACCOURCI
+            .into_iter()
+            .chain([Barre, Reglages, Quitter])
+        {
             assert_eq!(Action::de_cle(a.cle()), Some(a));
         }
         assert_eq!(Action::de_cle("autre"), None);

@@ -53,11 +53,19 @@ impl Ui<'_> {
                 };
                 if !th.contraste {
                     let o = bas.alpha(0.30 + 0.12 * s - 0.2 * p);
-                    self.t.ombre(r.marges(1.0, 0.0), rayon, 10.0 + 4.0 * s, 3.0 + s, o);
+                    self.t
+                        .ombre(r.marges(1.0, 0.0), rayon, 10.0 + 4.0 * s, 3.0 + s, o);
                 }
                 let e = 0.06 * s - 0.05 * p;
-                let v = |c: Couleur| if e >= 0.0 { c.vers(BLANC, e) } else { c.vers(crate::couleur::NOIR, -e) };
-                self.t.arrondi(r, rayon, Pinceau::vertical(r.y, r.bas(), v(haut), v(bas)));
+                let v = |c: Couleur| {
+                    if e >= 0.0 {
+                        c.vers(BLANC, e)
+                    } else {
+                        c.vers(crate::couleur::NOIR, -e)
+                    }
+                };
+                self.t
+                    .arrondi(r, rayon, Pinceau::vertical(r.y, r.bas(), v(haut), v(bas)));
                 self.t.bord(
                     r,
                     rayon,
@@ -72,10 +80,15 @@ impl Ui<'_> {
                 self.t.bord(r, rayon, px, th.leve_bord);
             }
             Genre::Discret => {
-                self.t.arrondi(r, rayon, th.survol.alpha(s).vers(th.appui, p));
+                self.t
+                    .arrondi(r, rayon, th.survol.alpha(s).vers(th.appui, p));
             }
             Genre::Voile => {
-                self.t.arrondi(r, rayon, crate::couleur::hexa(0x14171C, 0.52 + 0.20 * s + 0.1 * p));
+                self.t.arrondi(
+                    r,
+                    rayon,
+                    crate::couleur::hexa(0x14171C, 0.52 + 0.20 * s + 0.1 * p),
+                );
                 self.t.bord(r, rayon, px, BLANC.alpha(0.20 + 0.1 * s));
             }
         }
@@ -98,7 +111,11 @@ impl Ui<'_> {
 
     /// Enfoncement commun : le contenu se tasse et rebondit au relâché.
     pub fn presse_debut(&mut self, i: Id, r: Rect, rep: &Rep) {
-        let k = self.anim(id((i, "k")), if rep.tenu && rep.survol { 0.955 } else { 1.0 }, Ressort::TOUCHE);
+        let k = self.anim(
+            id((i, "k")),
+            if rep.tenu && rep.survol { 0.955 } else { 1.0 },
+            Ressort::TOUCHE,
+        );
         self.t.pousse(Affine::autour(r.centre(), k, 0.0));
     }
     pub fn presse_fin(&mut self) {
@@ -122,7 +139,11 @@ impl Ui<'_> {
         g: Genre,
         permis: bool,
     ) -> Rep {
-        let rep = if permis { self.zone_clavier(i, r, Curseur::Fleche) } else { Rep::default() };
+        let rep = if permis {
+            self.zone_clavier(i, r, Curseur::Fleche)
+        } else {
+            Rep::default()
+        };
         let rayon = (r.h / 2.0).min(9.0);
         self.anneau(&rep, r, rayon);
         self.presse_debut(i, r, &rep);
@@ -130,7 +151,11 @@ impl Ui<'_> {
         let c = self.encre_bouton(g).alpha(if permis { 1.0 } else { 0.4 });
         let st = if g == Genre::Discret { T_CORPS } else { T_FORT };
         let m = self.mise(texte, st, None);
-        let li = if icone.is_some() { 16.0 + if texte.is_empty() { 0.0 } else { 8.0 } } else { 0.0 };
+        let li = if icone.is_some() {
+            16.0 + if texte.is_empty() { 0.0 } else { 8.0 }
+        } else {
+            0.0
+        };
         let x = r.centre().x - (m.l + li) / 2.0;
         if let Some(ic) = icone {
             self.t.icone(ic, pt(x + 8.0, r.centre().y), 17.0, c);
@@ -154,8 +179,16 @@ impl Ui<'_> {
         g: Genre,
         permis: bool,
     ) -> Rep {
-        let rep = if permis { self.zone_clavier(i, r, Curseur::Fleche) } else { Rep::default() };
-        let rayon = if g == Genre::Voile { r.h / 2.0 } else { (r.h * 0.28).min(10.0) };
+        let rep = if permis {
+            self.zone_clavier(i, r, Curseur::Fleche)
+        } else {
+            Rep::default()
+        };
+        let rayon = if g == Genre::Voile {
+            r.h / 2.0
+        } else {
+            (r.h * 0.28).min(10.0)
+        };
         self.anneau(&rep, r, rayon);
         self.presse_debut(i, r, &rep);
         self.fond_bouton(i, r, rayon, g, &rep, permis);
@@ -176,14 +209,20 @@ impl Ui<'_> {
         let a = self.oui(id((i, "a")), rep.tenu && rep.survol, Ressort::TOUCHE);
         let th = self.th.clone();
         self.anneau(&rep, r, 13.0);
-        let eteint = th.texte.alpha(if th.sombre { 0.20 } else { 0.17 } + 0.05 * s);
-        let (haut, bas) = (th.accent_haut.vers(BLANC, 0.08 * s), th.accent_bas.vers(BLANC, 0.08 * s));
+        let eteint = th
+            .texte
+            .alpha(if th.sombre { 0.20 } else { 0.17 } + 0.05 * s);
+        let (haut, bas) = (
+            th.accent_haut.vers(BLANC, 0.08 * s),
+            th.accent_bas.vers(BLANC, 0.08 * s),
+        );
         self.t.arrondi(
             r,
             13.0,
             Pinceau::vertical(r.y, r.bas(), eteint.vers(haut, c), eteint.vers(bas, c)),
         );
-        self.t.bord(r, 13.0, self.px(), th.texte.alpha(0.09 * (1.0 - c)));
+        self.t
+            .bord(r, 13.0, self.px(), th.texte.alpha(0.09 * (1.0 - c)));
         // Coche à gauche une fois allumé, croix à droite éteint.
         let coche = &traces(Icone::Coche)[0].0;
         if c > 0.02 {
@@ -192,22 +231,31 @@ impl Ui<'_> {
                     .puis(Affine::echelle(0.56))
                     .puis(Affine::deplace(r.x + 13.0, cy)),
             );
-            self.t.tracer(coche.jusqu_a(c), Trait::de(3.0), th.sur_accent.alpha(c));
+            self.t
+                .tracer(coche.jusqu_a(c), Trait::de(3.0), th.sur_accent.alpha(c));
             self.t.retire();
         }
         if c < 0.98 {
             let d = 2.7;
             let o = pt(r.droite() - 13.0, cy);
             let k = th.texte.alpha(0.55 * (1.0 - c));
-            self.t.segment(pt(o.x - d, cy - d), pt(o.x + d, cy + d), 1.5, k);
-            self.t.segment(pt(o.x + d, cy - d), pt(o.x - d, cy + d), 1.5, k);
+            self.t
+                .segment(pt(o.x - d, cy - d), pt(o.x + d, cy + d), 1.5, k);
+            self.t
+                .segment(pt(o.x + d, cy - d), pt(o.x - d, cy + d), 1.5, k);
         }
         let etire = 5.0 * a + (1.0 - (2.0 * p - 1.0).abs().min(1.0)) * 5.0;
         let d = 20.0;
         let course = r.l - 6.0 - d;
         let x = r.x + 3.0 + course * p - etire * p.clamp(0.0, 1.0);
         let rond = rect(x, cy - d / 2.0, d + etire, d);
-        self.t.ombre(rond, d / 2.0, 5.0, 1.5, crate::couleur::hexa(0x000000, 0.26));
+        self.t.ombre(
+            rond,
+            d / 2.0,
+            5.0,
+            1.5,
+            crate::couleur::hexa(0x000000, 0.26),
+        );
         self.t.arrondi(rond, d / 2.0, BLANC);
         rep.clic
     }
@@ -217,7 +265,10 @@ impl Ui<'_> {
         let mut rendu = None;
         let th = self.th.clone();
         let n = choix.len().max(1) as f32;
-        let larg: Vec<f32> = choix.iter().map(|c| self.largeur(c, T_FORT) + 22.0).collect();
+        let larg: Vec<f32> = choix
+            .iter()
+            .map(|c| self.largeur(c, T_FORT) + 22.0)
+            .collect();
         let libre = (r.l - 6.0 - larg.iter().sum::<f32>()) / n;
         self.t.arrondi(r, 9.0, th.sillon);
         let mut x = r.x + 3.0;
@@ -258,7 +309,10 @@ impl Ui<'_> {
     /// Un arrêt de tabulation pour un groupe : flèches pour changer.
     pub fn zone_groupe(&mut self, i: Id, r: Rect) -> Option<i32> {
         let rep = self.zone_clavier(id((i, "groupe")), rect(r.x, r.y, 0.0, 0.0), Curseur::Fleche);
-        let rep = Rep { focus: rep.focus, ..Rep::default() };
+        let rep = Rep {
+            focus: rep.focus,
+            ..Rep::default()
+        };
         self.anneau(&rep, r, 9.0);
         if !(rep.focus && self.m.focus_visible) {
             return None;
@@ -273,7 +327,13 @@ impl Ui<'_> {
     }
 
     /// Curseur continu de 0 à 1. Rend la nouvelle valeur pendant le geste.
-    pub fn curseur_valeur(&mut self, i: Id, r: Rect, v: f32, teinte: Option<Pinceau>) -> Option<f32> {
+    pub fn curseur_valeur(
+        &mut self,
+        i: Id,
+        r: Rect,
+        v: f32,
+        teinte: Option<Pinceau>,
+    ) -> Option<f32> {
         let rep = self.zone_clavier(i, r.gonfle(4.0), Curseur::Fleche);
         let mut n = None;
         let bord = 9.0;
@@ -307,33 +367,60 @@ impl Ui<'_> {
             }
             None => {
                 self.t.arrondi(piste, 2.5, th.sillon.alpha(1.6));
-                self.t.arrondi(rect(piste.x, piste.y, (x - piste.x).max(5.0), 5.0), 2.5, th.accent);
+                self.t.arrondi(
+                    rect(piste.x, piste.y, (x - piste.x).max(5.0), 5.0),
+                    2.5,
+                    th.accent,
+                );
             }
         }
         let g = self.oui(id((i, "g")), rep.survol || rep.tenu, Ressort::TOUCHE);
         let rond = 8.0 + 1.2 * g;
         let b = Rect::autour(pt(x, cy), rond * 2.0, rond * 2.0);
-        self.t.ombre(b, rond, 6.0, 1.5, crate::couleur::hexa(0x000000, 0.28));
+        self.t
+            .ombre(b, rond, 6.0, 1.5, crate::couleur::hexa(0x000000, 0.28));
         self.t.disque(pt(x, cy), rond, BLANC);
-        self.t.cercle(pt(x, cy), rond - self.px() / 2.0, self.px(), crate::couleur::hexa(0x000000, 0.14));
+        self.t.cercle(
+            pt(x, cy),
+            rond - self.px() / 2.0,
+            self.px(),
+            crate::couleur::hexa(0x000000, 0.14),
+        );
         self.t.disque(pt(x, cy), 3.6 + 0.9 * g, th.accent);
         self.anneau(&rep, b, rond);
         n
     }
 
     /// Champ de texte sur une ligne. Vrai pour (changé, validé par Entrée).
-    pub fn champ(&mut self, i: Id, r: Rect, v: &mut String, indice: &str, mono: bool) -> (bool, bool) {
+    pub fn champ(
+        &mut self,
+        i: Id,
+        r: Rect,
+        v: &mut String,
+        indice: &str,
+        mono: bool,
+    ) -> (bool, bool) {
         let rep = self.zone_clavier_champ(i, r);
         let th = self.th.clone();
-        let st = if mono { T_PETIT.famille(Famille::Mono) } else { T_CORPS };
+        let st = if mono {
+            T_PETIT.famille(Famille::Mono)
+        } else {
+            T_CORPS
+        };
         let actif = self.m.focus == Some(i);
         let f = self.oui(id((i, "f")), actif, Ressort::VIF);
         let s = self.oui(id((i, "s")), rep.survol, Ressort::VIF);
         if f > 0.01 {
-            self.t.bord(r.gonfle(2.5), 9.5, 2.5, th.accent.alpha(0.28 * f));
+            self.t
+                .bord(r.gonfle(2.5), 9.5, 2.5, th.accent.alpha(0.28 * f));
         }
         self.t.arrondi(r, 7.0, th.champ);
-        self.t.bord(r, 7.0, self.px().max(1.0), th.champ_bord.alpha(1.0 + 0.3 * s).vers(th.accent, f));
+        self.t.bord(
+            r,
+            7.0,
+            self.px().max(1.0),
+            th.champ_bord.alpha(1.0 + 0.3 * s).vers(th.accent, f),
+        );
         let dedans = r.marges(10.0, 0.0);
         let m = self.mise(v, st, None);
         let temps = self.e.temps;
@@ -392,7 +479,10 @@ impl Ui<'_> {
         }
         self.t.texte(&m, dedans.x - e.decalage, y, th.texte);
         if actif && self.e.actif {
-            self.caret(rect(dedans.x - e.decalage + cx, r.y + 7.0, 1.5, r.h - 14.0), e.mouvement);
+            self.caret(
+                rect(dedans.x - e.decalage + cx, r.y + 7.0, 1.5, r.h - 14.0),
+                e.mouvement,
+            );
         }
         self.fin_coupe();
         self.m.champs.insert(i, e);
@@ -443,16 +533,24 @@ impl Ui<'_> {
         let mut reste: Vec<Frappe> = Vec::new();
         for f in frappes {
             let c = f.mods.ctrl && !f.mods.alt;
-            let avant = |v: &str, o: usize| v[..o].char_indices().next_back().map(|x| x.0).unwrap_or(0);
-            let apres = |v: &str, o: usize| v[o..].chars().next().map(|x| o + x.len_utf8()).unwrap_or(o);
+            let avant =
+                |v: &str, o: usize| v[..o].char_indices().next_back().map(|x| x.0).unwrap_or(0);
+            let apres =
+                |v: &str, o: usize| v[o..].chars().next().map(|x| o + x.len_utf8()).unwrap_or(o);
             let mot_avant = |v: &str, o: usize| {
                 let t = v[..o].trim_end();
-                t.rfind(|c: char| !c.is_alphanumeric()).map(|i| apres(v, i)).unwrap_or(0).min(t.len())
+                t.rfind(|c: char| !c.is_alphanumeric())
+                    .map(|i| apres(v, i))
+                    .unwrap_or(0)
+                    .min(t.len())
             };
             let mot_apres = |v: &str, o: usize| {
                 let s = &v[o..];
                 let d = s.find(|c: char| c.is_alphanumeric()).unwrap_or(s.len());
-                s[d..].find(|c: char| !c.is_alphanumeric()).map(|i| o + d + i).unwrap_or(v.len())
+                s[d..]
+                    .find(|c: char| !c.is_alphanumeric())
+                    .map(|i| o + d + i)
+                    .unwrap_or(v.len())
             };
             let bouge = |e: &mut crate::ui::EtatChamp, o: usize| {
                 e.curseur = o;
@@ -482,12 +580,19 @@ impl Ui<'_> {
                     bouge(e, o);
                 }
                 Touche::Debut => {
-                    let o = if lignes && !c { v[..e.curseur].rfind('\n').map(|i| i + 1).unwrap_or(0) } else { 0 };
+                    let o = if lignes && !c {
+                        v[..e.curseur].rfind('\n').map(|i| i + 1).unwrap_or(0)
+                    } else {
+                        0
+                    };
                     bouge(e, o);
                 }
                 Touche::Fin => {
                     let o = if lignes && !c {
-                        v[e.curseur..].find('\n').map(|i| e.curseur + i).unwrap_or(v.len())
+                        v[e.curseur..]
+                            .find('\n')
+                            .map(|i| e.curseur + i)
+                            .unwrap_or(v.len())
                     } else {
                         v.len()
                     };
@@ -495,7 +600,11 @@ impl Ui<'_> {
                 }
                 Touche::Retour => {
                     if e.ancre == e.curseur {
-                        e.ancre = if c { mot_avant(v, e.curseur) } else { avant(v, e.curseur) };
+                        e.ancre = if c {
+                            mot_avant(v, e.curseur)
+                        } else {
+                            avant(v, e.curseur)
+                        };
                     }
                     if e.ancre != e.curseur {
                         remplace(v, e, "");
@@ -503,7 +612,11 @@ impl Ui<'_> {
                 }
                 Touche::Suppr => {
                     if e.ancre == e.curseur {
-                        e.ancre = if c { mot_apres(v, e.curseur) } else { apres(v, e.curseur) };
+                        e.ancre = if c {
+                            mot_apres(v, e.curseur)
+                        } else {
+                            apres(v, e.curseur)
+                        };
                     }
                     if e.ancre != e.curseur {
                         remplace(v, e, "");
@@ -605,7 +718,13 @@ impl Ui<'_> {
     }
 
     /// Panneau opaque dont le verre arrive en fondu, quand l'image du bureau est prête.
-    pub fn panneau_fondu(&mut self, r: Rect, rayon: f32, fond: &Option<crate::pixels::Image>, a: f32) {
+    pub fn panneau_fondu(
+        &mut self,
+        r: Rect,
+        rayon: f32,
+        fond: &Option<crate::pixels::Image>,
+        a: f32,
+    ) {
         self.panneau_pose(r, rayon);
         let c = self.th.verre_plein;
         self.t.arrondi(r, rayon, c);
@@ -629,7 +748,8 @@ impl Ui<'_> {
         }
         let vers = rect(0.0, 0.0, self.l, self.h);
         self.t.clip(Forme::Arrondi(r, rayon));
-        self.t.image_de(i, None, vers, 0.0, a, crate::dessin::Filtre::Lisse);
+        self.t
+            .image_de(i, None, vers, 0.0, a, crate::dessin::Filtre::Lisse);
         self.t.fin_clip();
         let v = self.th.verre;
         self.t.arrondi(r, rayon, v.alpha(a));
@@ -638,7 +758,12 @@ impl Ui<'_> {
     /// La lumière accroche l'arête du haut.
     fn reflet(&mut self, r: Rect, rayon: f32) {
         let (c, px) = (self.th.verre_reflet, self.px());
-        self.t.bord(r, rayon, px, Pinceau::vertical(r.y, r.bas(), c, c.alpha(0.25)));
+        self.t.bord(
+            r,
+            rayon,
+            px,
+            Pinceau::vertical(r.y, r.bas(), c, c.alpha(0.25)),
+        );
     }
 
     /// Touche de clavier en relief.
@@ -647,10 +772,19 @@ impl Ui<'_> {
         let l = (m.l + 13.0).max(24.0);
         let r = rect(self.net(x), self.net(cy - 12.0), self.net(l), 23.0);
         let th = self.th.clone();
-        self.t.arrondi(r.decale(0.0, 1.6), 6.0, th.texte.alpha(if th.sombre { 0.30 } else { 0.17 }));
+        self.t.arrondi(
+            r.decale(0.0, 1.6),
+            6.0,
+            th.texte.alpha(if th.sombre { 0.30 } else { 0.17 }),
+        );
         self.t.arrondi(r, 6.0, th.leve);
         self.t.bord(r, 6.0, self.px(), th.leve_bord.alpha(1.6));
-        self.t.texte(&m, r.x + (r.l - m.l) / 2.0, r.y + (r.h - m.h) / 2.0, th.texte);
+        self.t.texte(
+            &m,
+            r.x + (r.l - m.l) / 2.0,
+            r.y + (r.h - m.h) / 2.0,
+            th.texte,
+        );
         l
     }
 
@@ -660,23 +794,35 @@ impl Ui<'_> {
         let m = self.mise("Pro", st, None);
         let r = rect(x, cy - 8.5, m.l + 13.0, 17.0);
         let th = self.th.clone();
-        self.t.arrondi(r, 8.5, th.accent.alpha(if th.sombre { 0.20 } else { 0.12 }));
-        self.t.texte(&m, r.x + 6.5, r.centre().y - m.h / 2.0, th.accent_texte);
+        self.t
+            .arrondi(r, 8.5, th.accent.alpha(if th.sombre { 0.20 } else { 0.12 }));
+        self.t
+            .texte(&m, r.x + 6.5, r.centre().y - m.h / 2.0, th.accent_texte);
         r.l
     }
 
     /// Coche ronde qui se dessine, puis reste. `t` : secondes depuis le début.
     pub fn coche_dessinee(&mut self, c: Pt, r: f32, t: f32, fond: Couleur, encre: Couleur) {
-        let k = if self.th.anime { crate::anim::elan(t / 0.32) } else { 1.0 };
+        let k = if self.th.anime {
+            crate::anim::elan(t / 0.32)
+        } else {
+            1.0
+        };
         if t < 0.7 && self.th.anime {
             self.anime = true;
         }
         self.t.disque(c, r * k, fond);
-        let p = if self.th.anime { sortie((t - 0.10) / 0.30) } else { 1.0 };
+        let p = if self.th.anime {
+            sortie((t - 0.10) / 0.30)
+        } else {
+            1.0
+        };
         if p > 0.0 {
             let e = r / 10.0;
             self.t.pousse(
-                Affine::deplace(-10.0, -10.3).puis(Affine::echelle(0.98 * e)).puis(Affine::deplace(c.x, c.y)),
+                Affine::deplace(-10.0, -10.3)
+                    .puis(Affine::echelle(0.98 * e))
+                    .puis(Affine::deplace(c.x, c.y)),
             );
             let ch = traces(Icone::Coche)[0].0.jusqu_a(p);
             self.t.tracer(ch, Trait::de(1.9), encre);

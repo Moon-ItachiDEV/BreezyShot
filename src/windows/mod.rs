@@ -60,7 +60,12 @@ pub fn interne(i: Interne) {
 /// Dossier d'essai : tout est écrit dessous, les fenêtres restent capturables.
 pub fn dossier_essai() -> Option<PathBuf> {
     static D: OnceLock<Option<PathBuf>> = OnceLock::new();
-    D.get_or_init(|| std::env::var_os("BREEZYSHOT_DOSSIER_ESSAI").filter(|d| !d.is_empty()).map(PathBuf::from)).clone()
+    D.get_or_init(|| {
+        std::env::var_os("BREEZYSHOT_DOSSIER_ESSAI")
+            .filter(|d| !d.is_empty())
+            .map(PathBuf::from)
+    })
+    .clone()
 }
 pub fn essai() -> bool {
     dossier_essai().is_some()
@@ -144,7 +149,11 @@ impl Demande {
                 }
                 t if t.to_lowercase().ends_with(".breezy") => {
                     let p = PathBuf::from(t);
-                    let p = if p.is_absolute() { p } else { std::env::current_dir().unwrap_or_default().join(p) };
+                    let p = if p.is_absolute() {
+                        p
+                    } else {
+                        std::env::current_dir().unwrap_or_default().join(p)
+                    };
                     return Demande::Fichier(p);
                 }
                 _ => {}
@@ -178,7 +187,9 @@ impl Demande {
 }
 
 pub fn lance() {
-    use windows::Win32::UI::HiDpi::{SetProcessDpiAwarenessContext, DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2};
+    use windows::Win32::UI::HiDpi::{
+        SetProcessDpiAwarenessContext, DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2,
+    };
     unsafe {
         let _ = SetProcessDpiAwarenessContext(DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2);
     }

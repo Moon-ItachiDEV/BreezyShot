@@ -217,7 +217,11 @@ impl<'a> Ui<'a> {
         (l, h): (f32, f32),
         echelle: f32,
     ) -> Ui<'a> {
-        let dt = if m.passe == 0 { 0.0 } else { (e.temps - m.dernier).clamp(0.0, 0.1) as f32 };
+        let dt = if m.passe == 0 {
+            0.0
+        } else {
+            (e.temps - m.dernier).clamp(0.0, 0.1) as f32
+        };
         m.passe += 1;
         m.dernier = e.temps;
         if e.appui {
@@ -270,7 +274,11 @@ impl<'a> Ui<'a> {
         if self.m.focusables.is_empty() {
             return;
         }
-        let Some(f) = self.e.frappes.iter().find(|f| f.touche == Touche::Tab && !f.mods.ctrl && !f.mods.alt)
+        let Some(f) = self
+            .e
+            .frappes
+            .iter()
+            .find(|f| f.touche == Touche::Tab && !f.mods.ctrl && !f.mods.alt)
         else {
             return;
         };
@@ -285,7 +293,10 @@ impl<'a> Ui<'a> {
         if n == 0 {
             return;
         }
-        let ici = self.m.focus.and_then(|f| self.m.focusables.iter().position(|x| *x == f));
+        let ici = self
+            .m
+            .focus
+            .and_then(|f| self.m.focusables.iter().position(|x| *x == f));
         let i = match (ici, avant) {
             (None, false) => 0,
             (None, true) => n - 1,
@@ -299,7 +310,11 @@ impl<'a> Ui<'a> {
     pub fn finir(self) -> Passe {
         let m = self.m;
         let p = m.passe;
-        let actives = if self.poignees.is_empty() { Vec::new() } else { self.zones.iter().map(|z| z.r).collect() };
+        let actives = if self.poignees.is_empty() {
+            Vec::new()
+        } else {
+            self.zones.iter().map(|z| z.r).collect()
+        };
         m.zones = self.zones;
         m.focusables = self.focusables;
         m.canaux.retain(|_, c| c.1 == p);
@@ -362,6 +377,10 @@ impl<'a> Ui<'a> {
         self.decalages.pop();
         self.t.retire();
     }
+    /// Un rectangle du repère courant, dans celui de la fenêtre.
+    pub fn en_fenetre(&self, r: Rect) -> Rect {
+        self.vers_fenetre(r)
+    }
     fn vers_fenetre(&self, r: Rect) -> Rect {
         let d = *self.decalages.last().unwrap_or(&pt(0.0, 0.0));
         r.decale(d.x, d.y)
@@ -399,11 +418,19 @@ impl<'a> Ui<'a> {
             return Rep::default();
         }
         if !f.vide() {
-            self.zones.push(Zone { id, r: f, couche: self.couche });
+            self.zones.push(Zone {
+                id,
+                r: f,
+                couche: self.couche,
+            });
         }
         let libre = self.m.actif.is_none() || self.m.actif == Some(id);
         let survol = self.m.survole == Some(id) && libre;
-        let mut rep = Rep { survol, focus: self.m.focus == Some(id), ..Rep::default() };
+        let mut rep = Rep {
+            survol,
+            focus: self.m.focus == Some(id),
+            ..Rep::default()
+        };
         if survol && self.e.appui {
             self.m.actif = Some(id);
             self.m.focus = Some(id);
@@ -459,7 +486,8 @@ impl<'a> Ui<'a> {
         Some(self.e.frappes.remove(i))
     }
     pub fn touche(&mut self, t: Touche) -> bool {
-        self.prendre_frappe(|f| f.touche == t && !f.mods.ctrl && !f.mods.alt).is_some()
+        self.prendre_frappe(|f| f.touche == t && !f.mods.ctrl && !f.mods.alt)
+            .is_some()
     }
     pub fn raccourci(&mut self, c: char, maj: bool) -> bool {
         self.prendre_frappe(|f| {
@@ -585,7 +613,11 @@ impl<'a> Ui<'a> {
                 }
             }
         }
-        let molette = if dedans { -std::mem::take(&mut self.e.molette).y } else { 0.0 };
+        let molette = if dedans {
+            -std::mem::take(&mut self.e.molette).y
+        } else {
+            0.0
+        };
         let d = self.m.defils.entry(i).or_default();
         if molette != 0.0 || saut != 0.0 {
             d.cible += molette + saut;
@@ -593,13 +625,18 @@ impl<'a> Ui<'a> {
         }
         d.cible = d.cible.clamp(0.0, max);
         let cible = d.cible;
-        let y = self.anim(id((i, "y")), cible, Ressort::de(0.22, 0.0)).clamp(0.0, max);
+        let y = self
+            .anim(id((i, "y")), cible, Ressort::de(0.22, 0.0))
+            .clamp(0.0, max);
         let y = self.net(y);
         self.coupe(cadre, 0.0);
         self.decale(0.0, -y);
         y
     }
 
+    pub fn defil(&self, i: Id) -> f32 {
+        self.m.defils.get(&i).map(|d| d.cible).unwrap_or(0.0)
+    }
     pub fn defile_vers(&mut self, i: Id, y: f32) {
         self.m.defils.entry(i).or_default().cible = y;
         self.anime = true;
@@ -623,7 +660,13 @@ impl<'a> Ui<'a> {
         if max <= 0.5 {
             return;
         }
-        let y = self.m.canaux.get(&id((i, "y"))).map(|c| c.0.v).unwrap_or(0.0).clamp(0.0, max);
+        let y = self
+            .m
+            .canaux
+            .get(&id((i, "y")))
+            .map(|c| c.0.v)
+            .unwrap_or(0.0)
+            .clamp(0.0, max);
         let l = (cadre.h * cadre.h / contenu).max(28.0);
         let piste = rect(cadre.droite() - 12.0, cadre.y + 3.0, 12.0, cadre.h - 6.0);
         let py = piste.y + (piste.h - l) * (y / max);
@@ -652,7 +695,8 @@ impl<'a> Ui<'a> {
         let g = self.oui(id((i, "gros")), r.survol || r.tenu, Ressort::VIF);
         let e = 3.0 + 3.0 * g;
         let c = self.th.texte.alpha(0.18 + 0.24 * a + 0.1 * g);
-        self.t.arrondi(rect(piste.droite() - 3.5 - e, py, e, l), e / 2.0, c);
+        self.t
+            .arrondi(rect(piste.droite() - 3.5 - e, py, e, l), e / 2.0, c);
     }
 
     // ------------------------------------------------------------ bulles d'aide
@@ -687,7 +731,8 @@ impl<'a> Ui<'a> {
         self.t.ombre(b, 7.0, 14.0, 4.0, self.th.noir_ombre(0.20));
         self.t.arrondi(b, 7.0, fond);
         self.t.bord(b, 7.0, self.px(), self.th.verre_bord);
-        self.t.texte(&m, b.x + 9.0, b.y + (h - m.h) / 2.0, self.th.texte);
+        self.t
+            .texte(&m, b.x + 9.0, b.y + (h - m.h) / 2.0, self.th.texte);
         self.t.fin_groupe();
     }
 }

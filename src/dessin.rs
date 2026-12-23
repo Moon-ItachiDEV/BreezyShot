@@ -96,9 +96,11 @@ impl Forme {
         match self {
             Forme::Rect(r) | Forme::Arrondi(r, _) | Forme::Ellipse(r) => *r,
             Forme::Chemin(c) => c.cadre(),
-            Forme::Encre(e) => {
-                e.traces.iter().map(|(c, l)| c.cadre().gonfle(l / 2.0 + 0.01)).fold(Rect::default(), |a, b| a.union(&b))
-            }
+            Forme::Encre(e) => e
+                .traces
+                .iter()
+                .map(|(c, l)| c.cadre().gonfle(l / 2.0 + 0.01))
+                .fold(Rect::default(), |a, b| a.union(&b)),
         }
     }
     pub fn en_chemin(&self) -> Chemin {
@@ -135,13 +137,25 @@ pub struct Trait {
 }
 impl Trait {
     pub fn de(ep: f32) -> Trait {
-        Trait { ep, rond: true, tirets: Vec::new(), phase: 0.0 }
+        Trait {
+            ep,
+            rond: true,
+            tirets: Vec::new(),
+            phase: 0.0,
+        }
     }
     pub fn plat(ep: f32) -> Trait {
-        Trait { rond: false, ..Trait::de(ep) }
+        Trait {
+            rond: false,
+            ..Trait::de(ep)
+        }
     }
     pub fn pointille(ep: f32, plein: f32, vide: f32, phase: f32) -> Trait {
-        Trait { tirets: vec![plein, vide], phase, ..Trait::de(ep) }
+        Trait {
+            tirets: vec![plein, vide],
+            phase,
+            ..Trait::de(ep)
+        }
     }
 }
 
@@ -153,16 +167,39 @@ pub enum Cmd {
     Tracer(Forme, Trait, Pinceau),
     /// Encre de surligneur : ce qui est dessous n'est jamais éclairci, le noir reste noir.
     Surligner(Forme, Couleur),
-    Image { src: Img, de: Option<Rect>, vers: Rect, rayon: f32, opacite: f32, filtre: Filtre },
+    Image {
+        src: Img,
+        de: Option<Rect>,
+        vers: Rect,
+        rayon: f32,
+        opacite: f32,
+        filtre: Filtre,
+    },
     /// Neuf tranches : `bloc` pixels de bord gardés tels quels, le milieu étiré.
-    Neuf { src: Image, bloc: f32, vers: Rect, k: f32 },
-    Texte { mise: Rc<Mise>, en: Pt, pinceau: Pinceau },
+    Neuf {
+        src: Image,
+        bloc: f32,
+        vers: Rect,
+        k: f32,
+    },
+    Texte {
+        mise: Rc<Mise>,
+        en: Pt,
+        pinceau: Pinceau,
+    },
     Clip(Forme),
     FinClip,
-    Groupe { opacite: f32, cadre: Rect },
+    Groupe {
+        opacite: f32,
+        cadre: Rect,
+    },
     FinGroupe,
     /// Verre dépoli : ce qui est déjà dessiné dessous, flouté.
-    Verre { r: Rect, rayon: f32, sigma: f32 },
+    Verre {
+        r: Rect,
+        rayon: f32,
+        sigma: f32,
+    },
 }
 
 pub struct Toile {
@@ -175,7 +212,12 @@ pub struct Toile {
 impl Toile {
     pub fn new(echelle: f32) -> Toile {
         let m = Affine::echelle(echelle);
-        Toile { cmds: vec![Cmd::Matrice(m)], echelle, m, pile: Vec::new() }
+        Toile {
+            cmds: vec![Cmd::Matrice(m)],
+            echelle,
+            m,
+            pile: Vec::new(),
+        }
     }
 
     pub fn matrice(&self) -> Affine {
@@ -220,10 +262,15 @@ impl Toile {
         }
         let i = r.reduit(ep / 2.0);
         let rayon = (rayon - ep / 2.0).min(i.l / 2.0).min(i.h / 2.0).max(0.0);
-        self.cmds.push(Cmd::Tracer(Forme::Arrondi(i, rayon), Trait::plat(ep), p));
+        self.cmds
+            .push(Cmd::Tracer(Forme::Arrondi(i, rayon), Trait::plat(ep), p));
     }
     pub fn cercle(&mut self, c: Pt, r: f32, ep: f32, p: impl Into<Pinceau>) {
-        self.tracer(Forme::Ellipse(Rect::autour(c, 2.0 * r, 2.0 * r)), Trait::de(ep), p);
+        self.tracer(
+            Forme::Ellipse(Rect::autour(c, 2.0 * r, 2.0 * r)),
+            Trait::de(ep),
+            p,
+        );
     }
     pub fn tracer(&mut self, f: impl Into<Forme>, t: Trait, p: impl Into<Pinceau>) {
         let p = p.into();
@@ -249,7 +296,14 @@ impl Toile {
     ) {
         if opacite > 0.001 && !vers.vide() {
             let rayon = rayon.min(vers.l / 2.0).min(vers.h / 2.0).max(0.0);
-            self.cmds.push(Cmd::Image { src: src.into(), de, vers, rayon, opacite, filtre });
+            self.cmds.push(Cmd::Image {
+                src: src.into(),
+                de,
+                vers,
+                rayon,
+                opacite,
+                filtre,
+            });
         }
     }
     /// Remplit la place en gardant les proportions, le surplus coupé (`haut` : garde le haut).
@@ -269,13 +323,24 @@ impl Toile {
         let k = (vers.l / l).max(vers.h / h);
         let (sl, sh) = (vers.l / k, vers.h / k);
         let y = if haut { 0.0 } else { (h - sh) / 2.0 };
-        self.image_de(src, Some(rect((l - sl) / 2.0, y, sl, sh)), vers, rayon, opacite, Filtre::Fin);
+        self.image_de(
+            src,
+            Some(rect((l - sl) / 2.0, y, sl, sh)),
+            vers,
+            rayon,
+            opacite,
+            Filtre::Fin,
+        );
     }
 
     pub fn texte(&mut self, mise: &Rc<Mise>, x: f32, y: f32, p: impl Into<Pinceau>) {
         let p = p.into();
         if !p.invisible() && !mise.texte.is_empty() {
-            self.cmds.push(Cmd::Texte { mise: mise.clone(), en: pt(x, y), pinceau: p });
+            self.cmds.push(Cmd::Texte {
+                mise: mise.clone(),
+                en: pt(x, y),
+                pinceau: p,
+            });
         }
     }
 
@@ -286,7 +351,10 @@ impl Toile {
         self.cmds.push(Cmd::FinClip);
     }
     pub fn groupe(&mut self, opacite: f32, cadre: Rect) {
-        self.cmds.push(Cmd::Groupe { opacite: opacite.clamp(0.0, 1.0), cadre });
+        self.cmds.push(Cmd::Groupe {
+            opacite: opacite.clamp(0.0, 1.0),
+            cadre,
+        });
     }
     pub fn fin_groupe(&mut self) {
         self.cmds.push(Cmd::FinGroupe);
@@ -322,7 +390,12 @@ impl Toile {
                 filtre: Filtre::Lisse,
             });
         } else {
-            self.cmds.push(Cmd::Neuf { src: img, bloc: marge as f32 + bord, vers, k });
+            self.cmds.push(Cmd::Neuf {
+                src: img,
+                bloc: marge as f32 + bord,
+                vers,
+                k,
+            });
         }
     }
 }
@@ -371,7 +444,12 @@ pub fn tranches(src: &Pixels, bloc: f32, vers: Rect, k: f32) -> Vec<(Rect, Rect)
     let by = bloc.min((h - 1.0) / 2.0).floor();
     let xs = [0.0, bx, l - bx, l];
     let ys = [0.0, by, h - by, h];
-    let dx = [vers.x, vers.x + bx / k, vers.droite() - bx / k, vers.droite()];
+    let dx = [
+        vers.x,
+        vers.x + bx / k,
+        vers.droite() - bx / k,
+        vers.droite(),
+    ];
     let dy = [vers.y, vers.y + by / k, vers.bas() - by / k, vers.bas()];
     let mut s = Vec::with_capacity(9);
     for j in 0..3 {

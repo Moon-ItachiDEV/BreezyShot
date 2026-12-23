@@ -43,32 +43,62 @@ enum Pile {
 }
 
 fn r2(r: &Rect) -> D2D_RECT_F {
-    D2D_RECT_F { left: r.x, top: r.y, right: r.droite(), bottom: r.bas() }
+    D2D_RECT_F {
+        left: r.x,
+        top: r.y,
+        right: r.droite(),
+        bottom: r.bas(),
+    }
 }
 fn v2(p: Pt) -> Vector2 {
     Vector2 { X: p.x, Y: p.y }
 }
 fn c4(c: Couleur) -> D2D1_COLOR_F {
-    D2D1_COLOR_F { r: c.r, g: c.v, b: c.b, a: c.a }
+    D2D1_COLOR_F {
+        r: c.r,
+        g: c.v,
+        b: c.b,
+        a: c.a,
+    }
 }
 fn m3(m: &Affine) -> Matrix3x2 {
-    Matrix3x2 { M11: m.a, M12: m.b, M21: m.c, M22: m.d, M31: m.e, M32: m.f }
+    Matrix3x2 {
+        M11: m.a,
+        M12: m.b,
+        M21: m.c,
+        M22: m.d,
+        M31: m.e,
+        M32: m.f,
+    }
 }
 fn arrondi(r: &Rect, k: f32) -> D2D1_ROUNDED_RECT {
-    D2D1_ROUNDED_RECT { rect: r2(r), radiusX: k, radiusY: k }
+    D2D1_ROUNDED_RECT {
+        rect: r2(r),
+        radiusX: k,
+        radiusY: k,
+    }
 }
 fn ellipse(r: &Rect) -> D2D1_ELLIPSE {
-    D2D1_ELLIPSE { point: v2(r.centre()), radiusX: r.l / 2.0, radiusY: r.h / 2.0 }
+    D2D1_ELLIPSE {
+        point: v2(r.centre()),
+        radiusX: r.l / 2.0,
+        radiusY: r.h / 2.0,
+    }
 }
 
 pub fn format_px() -> D2D1_PIXEL_FORMAT {
-    D2D1_PIXEL_FORMAT { format: DXGI_FORMAT_B8G8R8A8_UNORM, alphaMode: D2D1_ALPHA_MODE_PREMULTIPLIED }
+    D2D1_PIXEL_FORMAT {
+        format: DXGI_FORMAT_B8G8R8A8_UNORM,
+        alphaMode: D2D1_ALPHA_MODE_PREMULTIPLIED,
+    }
 }
 
 impl Peintre {
     pub fn new(g: &Gpu) -> Res<Peintre> {
         unsafe {
-            let dc = g.d2d.CreateDeviceContext(D2D1_DEVICE_CONTEXT_OPTIONS_NONE)?;
+            let dc = g
+                .d2d
+                .CreateDeviceContext(D2D1_DEVICE_CONTEXT_OPTIONS_NONE)?;
             dc.SetDpi(96.0, 96.0);
             dc.SetTextAntialiasMode(D2D1_TEXT_ANTIALIAS_MODE_GRAYSCALE);
             let encre = dc.CreateSolidColorBrush(&D2D1_COLOR_F::default(), None)?;
@@ -103,7 +133,12 @@ impl Peintre {
             b.1 = t;
             return Ok(b.0.clone());
         }
-        let p = D2D1_BITMAP_PROPERTIES1 { pixelFormat: format_px(), dpiX: 96.0, dpiY: 96.0, ..Default::default() };
+        let p = D2D1_BITMAP_PROPERTIES1 {
+            pixelFormat: format_px(),
+            dpiX: 96.0,
+            dpiY: 96.0,
+            ..Default::default()
+        };
         let b = unsafe {
             match i {
                 Img::Px(px) => {
@@ -111,18 +146,31 @@ impl Peintre {
                     let reduite;
                     if px.l.max(px.h) > self.cote_max {
                         let k = self.cote_max as f32 / px.l.max(px.h) as f32;
-                        reduite = px.taille(((px.l as f32 * k) as u32).max(1), ((px.h as f32 * k) as u32).max(1));
+                        reduite = px.taille(
+                            ((px.l as f32 * k) as u32).max(1),
+                            ((px.h as f32 * k) as u32).max(1),
+                        );
                         px = &reduite;
                     }
-                    let s = D2D_SIZE_U { width: px.l, height: px.h };
-                    self.dc.CreateBitmap(s, Some(px.o.as_ptr().cast()), px.pas() as u32, &p)?
+                    let s = D2D_SIZE_U {
+                        width: px.l,
+                        height: px.h,
+                    };
+                    self.dc
+                        .CreateBitmap(s, Some(px.o.as_ptr().cast()), px.pas() as u32, &p)?
                 }
                 Img::Tex(t) => {
-                    let tex = t.objet.downcast_ref::<super::gel::Ecran3d>().ok_or_else(windows::core::Error::empty)?;
+                    let tex = t
+                        .objet
+                        .downcast_ref::<super::gel::Ecran3d>()
+                        .ok_or_else(windows::core::Error::empty)?;
                     let s: IDXGISurface = tex.0.cast::<ID3D11Texture2D>()?.cast()?;
                     // L'écran n'a pas de transparence : son quatrième octet ne veut rien dire.
                     let p = D2D1_BITMAP_PROPERTIES1 {
-                        pixelFormat: D2D1_PIXEL_FORMAT { format: DXGI_FORMAT_B8G8R8A8_UNORM, alphaMode: D2D1_ALPHA_MODE_IGNORE },
+                        pixelFormat: D2D1_PIXEL_FORMAT {
+                            format: DXGI_FORMAT_B8G8R8A8_UNORM,
+                            alphaMode: D2D1_ALPHA_MODE_IGNORE,
+                        },
                         ..p
                     };
                     self.dc.CreateBitmapFromDxgiSurface(&s, Some(&p))?
@@ -150,10 +198,15 @@ impl Peintre {
                     }
                     _ if !ouvert => {}
                     Pas::L(a) => s.AddLine(v2(a)),
-                    Pas::Q(a, b) => s.AddQuadraticBezier(&D2D1_QUADRATIC_BEZIER_SEGMENT { point1: v2(a), point2: v2(b) }),
-                    Pas::C(a, b, d) => {
-                        s.AddBezier(&D2D1_BEZIER_SEGMENT { point1: v2(a), point2: v2(b), point3: v2(d) })
-                    }
+                    Pas::Q(a, b) => s.AddQuadraticBezier(&D2D1_QUADRATIC_BEZIER_SEGMENT {
+                        point1: v2(a),
+                        point2: v2(b),
+                    }),
+                    Pas::C(a, b, d) => s.AddBezier(&D2D1_BEZIER_SEGMENT {
+                        point1: v2(a),
+                        point2: v2(b),
+                        point3: v2(d),
+                    }),
                     Pas::Z => {
                         s.EndFigure(D2D1_FIGURE_END_CLOSED);
                         ouvert = false;
@@ -191,7 +244,10 @@ impl Peintre {
             let mut g = self.construit(c)?;
             unsafe {
                 if *large > 0.0 {
-                    let s = self.trait_(&Trait::de(*large))?.map(|s| s.cast::<ID2D1StrokeStyle>()).transpose()?;
+                    let s = self
+                        .trait_(&Trait::de(*large))?
+                        .map(|s| s.cast::<ID2D1StrokeStyle>())
+                        .transpose()?;
                     let e = self.usine.CreatePathGeometry()?;
                     let sink = e.Open()?;
                     g.Widen(*large, s.as_ref(), None, FINESSE, &sink)?;
@@ -234,7 +290,9 @@ impl Peintre {
             // Un seul tracé intact : la carte graphique l'épaissit elle-même.
             ([(c, large)], []) => (self.construit(c)?, *large),
             _ => {
-                let mut g = self.reunit(&e.traces)?.ok_or_else(windows::core::Error::empty)?;
+                let mut g = self
+                    .reunit(&e.traces)?
+                    .ok_or_else(windows::core::Error::empty)?;
                 if let Some(s) = self.reunit(&e.gommes)? {
                     g = self.combine(&g, &s, D2D1_COMBINE_MODE_EXCLUDE, 0.05)?;
                 }
@@ -268,12 +326,18 @@ impl Peintre {
         unsafe {
             Ok(match f {
                 Forme::Rect(r) => self.usine.CreateRectangleGeometry(&r2(r))?.cast()?,
-                Forme::Arrondi(r, k) => self.usine.CreateRoundedRectangleGeometry(&arrondi(r, *k))?.cast()?,
+                Forme::Arrondi(r, k) => self
+                    .usine
+                    .CreateRoundedRectangleGeometry(&arrondi(r, *k))?
+                    .cast()?,
                 Forme::Ellipse(r) => self.usine.CreateEllipseGeometry(&ellipse(r))?.cast()?,
                 Forme::Chemin(c) => self.trace(c)?.cast()?,
                 Forme::Encre(e) => match self.encre(e)? {
                     (g, 0.0) => g.cast()?,
-                    _ => self.reunit(&e.traces)?.ok_or_else(windows::core::Error::empty)?.cast()?,
+                    _ => self
+                        .reunit(&e.traces)?
+                        .ok_or_else(windows::core::Error::empty)?
+                        .cast()?,
                 },
             })
         }
@@ -281,7 +345,13 @@ impl Peintre {
 
     fn pinceau(&self, p: &Pinceau) -> Res<ID2D1Brush> {
         let arrets = |s: &[(f32, Couleur)]| -> Res<ID2D1GradientStopCollection> {
-            let s: Vec<_> = s.iter().map(|(p, c)| D2D1_GRADIENT_STOP { position: *p, color: c4(*c) }).collect();
+            let s: Vec<_> = s
+                .iter()
+                .map(|(p, c)| D2D1_GRADIENT_STOP {
+                    position: *p,
+                    color: c4(*c),
+                })
+                .collect();
             unsafe {
                 Ok(self
                     .dc
@@ -296,8 +366,13 @@ impl Peintre {
                     self.encre.cast()?
                 }
                 Pinceau::Lineaire { de, a, arrets: s } => {
-                    let p = D2D1_LINEAR_GRADIENT_BRUSH_PROPERTIES { startPoint: v2(*de), endPoint: v2(*a) };
-                    self.dc.CreateLinearGradientBrush(&p, None, &arrets(s)?)?.cast()?
+                    let p = D2D1_LINEAR_GRADIENT_BRUSH_PROPERTIES {
+                        startPoint: v2(*de),
+                        endPoint: v2(*a),
+                    };
+                    self.dc
+                        .CreateLinearGradientBrush(&p, None, &arrets(s)?)?
+                        .cast()?
                 }
                 Pinceau::Radial { c, r, arrets: s } => {
                     let p = D2D1_RADIAL_GRADIENT_BRUSH_PROPERTIES {
@@ -306,7 +381,9 @@ impl Peintre {
                         radiusX: *r,
                         radiusY: *r,
                     };
-                    self.dc.CreateRadialGradientBrush(&p, None, &arrets(s)?)?.cast()?
+                    self.dc
+                        .CreateRadialGradientBrush(&p, None, &arrets(s)?)?
+                        .cast()?
                 }
             })
         }
@@ -317,7 +394,14 @@ impl Peintre {
             return Ok(None);
         }
         let ep = t.ep.max(0.01);
-        let cle = (t.rond, t.phase.to_bits(), t.tirets.iter().map(|v| (v / ep).to_bits()).collect::<Vec<_>>());
+        let cle = (
+            t.rond,
+            t.phase.to_bits(),
+            t.tirets
+                .iter()
+                .map(|v| (v / ep).to_bits())
+                .collect::<Vec<_>>(),
+        );
         if let Some(s) = self.traits.get(&cle) {
             return Ok(Some(s.clone()));
         }
@@ -332,12 +416,19 @@ impl Peintre {
             dashCap: cap,
             lineJoin: join,
             miterLimit: 4.0,
-            dashStyle: if t.tirets.is_empty() { D2D1_DASH_STYLE_SOLID } else { D2D1_DASH_STYLE_CUSTOM },
+            dashStyle: if t.tirets.is_empty() {
+                D2D1_DASH_STYLE_SOLID
+            } else {
+                D2D1_DASH_STYLE_CUSTOM
+            },
             dashOffset: t.phase / ep,
             transformType: D2D1_STROKE_TRANSFORM_TYPE_NORMAL,
         };
         let tirets: Vec<f32> = t.tirets.iter().map(|v| v / ep).collect();
-        let s = unsafe { self.usine.CreateStrokeStyle(&p, (!tirets.is_empty()).then_some(&tirets[..]))? };
+        let s = unsafe {
+            self.usine
+                .CreateStrokeStyle(&p, (!tirets.is_empty()).then_some(&tirets[..]))?
+        };
         if self.traits.len() > 200 {
             self.traits.clear();
         }
@@ -385,7 +476,12 @@ impl Peintre {
     }
 
     fn suite(&mut self, cmds: &[Cmd], pile: &mut Vec<Pile>, m: &mut Affine) -> Res<()> {
-        let infini = D2D_RECT_F { left: -1e6, top: -1e6, right: 1e6, bottom: 1e6 };
+        let infini = D2D_RECT_F {
+            left: -1e6,
+            top: -1e6,
+            right: 1e6,
+            bottom: 1e6,
+        };
         for c in cmds {
             unsafe {
                 match c {
@@ -415,7 +511,9 @@ impl Peintre {
                                 self.dc.FillRectangle(&r2(r), &b)
                             }
                             Forme::Arrondi(r, k) if *k < 0.01 => self.dc.FillRectangle(&r2(r), &b),
-                            Forme::Arrondi(r, k) => self.dc.FillRoundedRectangle(&arrondi(r, *k), &b),
+                            Forme::Arrondi(r, k) => {
+                                self.dc.FillRoundedRectangle(&arrondi(r, *k), &b)
+                            }
                             Forme::Ellipse(r) => self.dc.FillEllipse(&ellipse(r), &b),
                             Forme::Chemin(c) => {
                                 let g = self.trace(c)?;
@@ -430,9 +528,16 @@ impl Peintre {
                         let s: Option<ID2D1StrokeStyle> = s.map(|s| s.cast()).transpose()?;
                         match f {
                             Forme::Rect(r) => self.dc.DrawRectangle(&r2(r), &b, t.ep, s.as_ref()),
-                            Forme::Arrondi(r, k) if *k < 0.01 => self.dc.DrawRectangle(&r2(r), &b, t.ep, s.as_ref()),
-                            Forme::Arrondi(r, k) => self.dc.DrawRoundedRectangle(&arrondi(r, *k), &b, t.ep, s.as_ref()),
-                            Forme::Ellipse(r) => self.dc.DrawEllipse(&ellipse(r), &b, t.ep, s.as_ref()),
+                            Forme::Arrondi(r, k) if *k < 0.01 => {
+                                self.dc.DrawRectangle(&r2(r), &b, t.ep, s.as_ref())
+                            }
+                            Forme::Arrondi(r, k) => {
+                                self.dc
+                                    .DrawRoundedRectangle(&arrondi(r, *k), &b, t.ep, s.as_ref())
+                            }
+                            Forme::Ellipse(r) => {
+                                self.dc.DrawEllipse(&ellipse(r), &b, t.ep, s.as_ref())
+                            }
                             Forme::Chemin(c) => {
                                 let g = self.trace(c)?;
                                 self.dc.DrawGeometry(&g, &b, t.ep, s.as_ref())
@@ -440,7 +545,14 @@ impl Peintre {
                             Forme::Encre(_) => {}
                         }
                     }
-                    Cmd::Image { src, de, vers, rayon, opacite, filtre } => {
+                    Cmd::Image {
+                        src,
+                        de,
+                        vers,
+                        rayon,
+                        opacite,
+                        filtre,
+                    } => {
                         let (l, h) = src.dims();
                         let i = self.image(src)?;
                         let s = i.GetSize();
@@ -496,13 +608,21 @@ impl Peintre {
                         self.dc.SetAntialiasMode(D2D1_ANTIALIAS_MODE_PER_PRIMITIVE);
                     }
                     Cmd::Texte { mise, en, pinceau } => {
-                        let Some(n) = mise.natif.downcast_ref::<MiseNative>() else { continue };
+                        let Some(n) = mise.natif.downcast_ref::<MiseNative>() else {
+                            continue;
+                        };
                         let b = self.pinceau(pinceau)?;
-                        self.dc.DrawTextLayout(v2(pt(en.x, en.y)), &n.0, &b, D2D1_DRAW_TEXT_OPTIONS_ENABLE_COLOR_FONT);
+                        self.dc.DrawTextLayout(
+                            v2(pt(en.x, en.y)),
+                            &n.0,
+                            &b,
+                            D2D1_DRAW_TEXT_OPTIONS_ENABLE_COLOR_FONT,
+                        );
                     }
                     Cmd::Clip(f) => match f {
                         Forme::Rect(r) if m.b == 0.0 && m.c == 0.0 => {
-                            self.dc.PushAxisAlignedClip(&r2(r), D2D1_ANTIALIAS_MODE_PER_PRIMITIVE);
+                            self.dc
+                                .PushAxisAlignedClip(&r2(r), D2D1_ANTIALIAS_MODE_PER_PRIMITIVE);
                             pile.push(Pile::Rect);
                         }
                         f => {
@@ -538,16 +658,26 @@ impl Peintre {
             let s = sigma * m.facteur();
             let marge = (s * 3.0).ceil();
             let t = self.dc.GetPixelSize();
-            let z = m
-                .applique_rect(r)
-                .gonfle(marge)
-                .inter(&rect(0.0, 0.0, t.width as f32, t.height as f32));
+            let z = m.applique_rect(r).gonfle(marge).inter(&rect(
+                0.0,
+                0.0,
+                t.width as f32,
+                t.height as f32,
+            ));
             if z.l < 1.0 || z.h < 1.0 {
                 return Ok(());
             }
             let z = rect(z.x.floor(), z.y.floor(), z.l.ceil(), z.h.ceil());
-            let p = D2D1_BITMAP_PROPERTIES1 { pixelFormat: format_px(), dpiX: 96.0, dpiY: 96.0, ..Default::default() };
-            let taille = D2D_SIZE_U { width: z.l as u32, height: z.h as u32 };
+            let p = D2D1_BITMAP_PROPERTIES1 {
+                pixelFormat: format_px(),
+                dpiX: 96.0,
+                dpiY: 96.0,
+                ..Default::default()
+            };
+            let taille = D2D_SIZE_U {
+                width: z.l as u32,
+                height: z.h as u32,
+            };
             let b = self.dc.CreateBitmap(taille, None, 0, &p)?;
             let src = D2D_RECT_U {
                 left: z.x as u32,
@@ -558,7 +688,11 @@ impl Peintre {
             b.CopyFromRenderTarget(None, &self.dc, Some(&src))?;
             let flou = self.dc.CreateEffect(&CLSID_D2D1GaussianBlur)?;
             flou.SetInput(0, &b, true);
-            flou.SetValue(D2D1_GAUSSIANBLUR_PROP_STANDARD_DEVIATION.0 as u32, D2D1_PROPERTY_TYPE_FLOAT, &s.to_ne_bytes())?;
+            flou.SetValue(
+                D2D1_GAUSSIANBLUR_PROP_STANDARD_DEVIATION.0 as u32,
+                D2D1_PROPERTY_TYPE_FLOAT,
+                &s.to_ne_bytes(),
+            )?;
             flou.SetValue(
                 D2D1_GAUSSIANBLUR_PROP_BORDER_MODE.0 as u32,
                 D2D1_PROPERTY_TYPE_ENUM,
@@ -568,7 +702,13 @@ impl Peintre {
             self.couche(1.0, r2(r), Some(&g));
             self.dc.SetTransform(&m3(&Affine::ID));
             let en = v2(pt(z.x, z.y));
-            self.dc.DrawImage(&flou.GetOutput()?, Some(&en), None, D2D1_INTERPOLATION_MODE_LINEAR, D2D1_COMPOSITE_MODE_SOURCE_OVER);
+            self.dc.DrawImage(
+                &flou.GetOutput()?,
+                Some(&en),
+                None,
+                D2D1_INTERPOLATION_MODE_LINEAR,
+                D2D1_COMPOSITE_MODE_SOURCE_OVER,
+            );
             self.dc.SetTransform(&m3(m));
             self.dc.PopLayer();
         }
@@ -576,7 +716,13 @@ impl Peintre {
     }
 
     /// Une image hors écran : aperçus d'essai et preuves de rendu.
-    pub fn en_pixels(&mut self, cmds: &[Cmd], l: u32, h: u32, fond: Option<&Pixels>) -> Res<Pixels> {
+    pub fn en_pixels(
+        &mut self,
+        cmds: &[Cmd],
+        l: u32,
+        h: u32,
+        fond: Option<&Pixels>,
+    ) -> Res<Pixels> {
         let mut o = Pixels::new(l, h);
         // Par bandes : une image plus haute que ce que la carte accepte passe aussi.
         const BANDE: u32 = 4096;
@@ -612,7 +758,10 @@ impl Peintre {
                 bitmapOptions: D2D1_BITMAP_OPTIONS_TARGET,
                 ..Default::default()
             };
-            let s = D2D_SIZE_U { width: l, height: h };
+            let s = D2D_SIZE_U {
+                width: l,
+                height: h,
+            };
             let cible = self.dc.CreateBitmap(s, None, 0, &p)?;
             self.dc.SetTarget(&cible);
             self.dc.BeginDraw();
@@ -620,7 +769,14 @@ impl Peintre {
             if let Some(f) = fond {
                 let i = self.image(&Img::Px(f.clone().partage()))?;
                 self.dc.SetTransform(&m3(&self.decal));
-                self.dc.DrawBitmap(&i, None, 1.0, D2D1_INTERPOLATION_MODE_NEAREST_NEIGHBOR, None, None);
+                self.dc.DrawBitmap(
+                    &i,
+                    None,
+                    1.0,
+                    D2D1_INTERPOLATION_MODE_NEAREST_NEIGHBOR,
+                    None,
+                    None,
+                );
             }
             let r = self.peindre(cmds);
             let fin = self.dc.EndDraw(None, None);
@@ -636,8 +792,10 @@ impl Peintre {
             let c = lu.Map(D2D1_MAP_OPTIONS_READ)?;
             let pas = o.l as usize * 4;
             for j in 0..h as usize {
-                let src = std::slice::from_raw_parts(c.bits.add(j * c.pitch as usize), l as usize * 4);
-                o.o[(y as usize + j) * pas + x as usize * 4..][..l as usize * 4].copy_from_slice(src);
+                let src =
+                    std::slice::from_raw_parts(c.bits.add(j * c.pitch as usize), l as usize * 4);
+                o.o[(y as usize + j) * pas + x as usize * 4..][..l as usize * 4]
+                    .copy_from_slice(src);
             }
             lu.Unmap()?;
             Ok(())

@@ -12,13 +12,20 @@ const GRAINS: [f32; 3] = [24.0, 18.0, 14.0];
 
 /// Un nombre que rien dans l'image ne laisse deviner.
 pub fn graine() -> u32 {
-    std::collections::hash_map::RandomState::new().build_hasher().finish() as u32
+    std::collections::hash_map::RandomState::new()
+        .build_hasher()
+        .finish() as u32
 }
 
 /// La zone en pixels entiers, arrondie vers l'extérieur : aucun pixel n'est à moitié caché.
 pub fn zone(r: &Rect, l: u32, h: u32) -> RectPx {
     let (x, y) = (r.x.floor() as i32, r.y.floor() as i32);
-    let z = crate::geo::rect_px(x, y, r.droite().ceil() as i32 - x, r.bas().ceil() as i32 - y);
+    let z = crate::geo::rect_px(
+        x,
+        y,
+        r.droite().ceil() as i32 - x,
+        r.bas().ceil() as i32 - y,
+    );
     z.inter(&crate::geo::rect_px(0, 0, l as i32, h as i32))
 }
 
@@ -32,7 +39,10 @@ pub fn cache(base: &Pixels, z: RectPx, c: Cache, force: u8, graine: u32) -> Pixe
             // Les voisins de la zone entrent dans le flou : son bord ne trahit rien.
             let s = FLOUS[f];
             let large = z.gonfle((s * 2.5) as i32).inter(&base.cadre());
-            let mut p = base.recadre(large).flou(s).recadre(z.decale(-large.x, -large.y));
+            let mut p = base
+                .recadre(large)
+                .flou(s)
+                .recadre(z.decale(-large.x, -large.y));
             for q in p.o.chunks_exact_mut(4) {
                 for (v, blanc) in q.iter_mut().zip([246u32, 242, 240, 255]) {
                     *v = ((*v as u32 * 230 + blanc * 26) / 256) as u8;
@@ -61,14 +71,17 @@ fn coupes(debut: i32, taille: i32, bloc: i32) -> Vec<(i32, i32, i32)> {
     if n > 2 && c[n - 1] - c[n - 2] < bloc / 2 {
         c.remove(n - 2);
     }
-    c.windows(2).map(|s| (s[0], s[1], ((s[0] + s[1]) / 2).div_euclid(bloc))).collect()
+    c.windows(2)
+        .map(|s| (s[0], s[1], ((s[0] + s[1]) / 2).div_euclid(bloc)))
+        .collect()
 }
 
 /// Écart de clarté propre à chaque bloc : comparer la mosaïque à des textes candidats ne
 /// donne plus rien.
 fn grain(graine: u32, i: i32, j: i32) -> f32 {
     let mut h = (graine ^ 0x9E37_79B9).wrapping_mul(0x85EB_CA6B);
-    h = (h ^ (i as u32).wrapping_mul(0xC2B2_AE35) ^ (j as u32).wrapping_mul(0x27D4_EB2F)).wrapping_mul(0x1656_67B1);
+    h = (h ^ (i as u32).wrapping_mul(0xC2B2_AE35) ^ (j as u32).wrapping_mul(0x27D4_EB2F))
+        .wrapping_mul(0x1656_67B1);
     h ^= h >> 15;
     h = h.wrapping_mul(0x2C1B_3C6D);
     h ^= h >> 12;
@@ -97,7 +110,9 @@ fn mosaique(mut p: Pixels, z: RectPx, bloc: u32, ampleur: f32, graine: u32) -> P
             let e = ampleur * grain(graine, i, j);
             let mut c = [0u8, 0, 0, 255];
             for (c, (s, gris)) in c.iter_mut().zip(s.iter().zip([154.0, 140.0, 132.0])) {
-                *c = (*s as f32 / n * k + gris * (1.0 - k) + e).round().clamp(0.0, 255.0) as u8;
+                *c = (*s as f32 / n * k + gris * (1.0 - k) + e)
+                    .round()
+                    .clamp(0.0, 255.0) as u8;
             }
             for y in y0..y1 {
                 for q in p.o[y * pas + x0..y * pas + x1].chunks_exact_mut(4) {
@@ -139,8 +154,14 @@ mod tests {
 
     #[test]
     fn la_zone_deborde_vers_l_exterieur() {
-        assert_eq!(zone(&rect(1.4, 2.6, 5.0, 5.0), 100, 100), rect_px(1, 2, 6, 6));
-        assert_eq!(zone(&rect(-4.0, -4.0, 9.0, 9.0), 100, 100), rect_px(0, 0, 5, 5));
+        assert_eq!(
+            zone(&rect(1.4, 2.6, 5.0, 5.0), 100, 100),
+            rect_px(1, 2, 6, 6)
+        );
+        assert_eq!(
+            zone(&rect(-4.0, -4.0, 9.0, 9.0), 100, 100),
+            rect_px(0, 0, 5, 5)
+        );
     }
 
     #[test]

@@ -29,8 +29,18 @@ enum Bouton {
 use Bouton::*;
 
 const GROUPES: [&[Bouton]; 3] = [
-    &[Fait(Action::Zone), Fait(Action::PleinEcran), Fait(Action::Fenetre), Fait(Action::Pipette), Retard],
-    &[Fait(Action::Defilante), Fait(Action::Video), Fait(Action::Gif)],
+    &[
+        Fait(Action::Zone),
+        Fait(Action::PleinEcran),
+        Fait(Action::Fenetre),
+        Fait(Action::Pipette),
+        Retard,
+    ],
+    &[
+        Fait(Action::Defilante),
+        Fait(Action::Video),
+        Fait(Action::Gif),
+    ],
     &[Fait(Action::Reglages)],
 ];
 
@@ -59,7 +69,11 @@ pub struct Barre {
 
 impl Barre {
     pub fn new(pro: bool, retard: u32) -> Barre {
-        Barre { pro, retard, ..Barre::default() }
+        Barre {
+            pro,
+            retard,
+            ..Barre::default()
+        }
     }
 
     pub fn peindre(&mut self, ui: &mut Ui) {
@@ -94,7 +108,8 @@ impl Barre {
         let a = p.clamp(0.0, 1.0);
         ui.t.groupe(a, rect(0.0, 0.0, ui.l, ui.h));
         ui.t.pousse(
-            Affine::autour(pt(c.centre().x, c.y), 0.94 + 0.06 * p, 0.0).puis(Affine::deplace(0.0, -16.0 * (1.0 - p))),
+            Affine::autour(pt(c.centre().x, c.y), 0.94 + 0.06 * p, 0.0)
+                .puis(Affine::deplace(0.0, -16.0 * (1.0 - p))),
         );
         let vf = ui.oui(id("fond"), self.fond.is_some(), Ressort::de(0.25, 0.0));
         ui.panneau_fondu(c, 20.0, &self.fond, vf);
@@ -119,7 +134,11 @@ impl Barre {
                 Fait(a) => a.nom(),
                 Retard => "Retardateur",
             };
-            let rep = ui.zone_clavier(id(("b", nom)), rect(r.x - 1.0, r.y - BORD, PAS, HAUTEUR), Curseur::Fleche);
+            let rep = ui.zone_clavier(
+                id(("b", nom)),
+                rect(r.x - 1.0, r.y - BORD, PAS, HAUTEUR),
+                Curseur::Fleche,
+            );
             if rep.survol || (rep.focus && ui.m.focus_visible) {
                 survole = Some((*r, nom));
             }
@@ -138,7 +157,11 @@ impl Barre {
             if v < 1.0 {
                 ui.anime = true;
             }
-            let k = ui.anim(zi, if rep.tenu && rep.survol { 0.86 } else { 1.0 }, Ressort::TOUCHE);
+            let k = ui.anim(
+                zi,
+                if rep.tenu && rep.survol { 0.86 } else { 1.0 },
+                Ressort::TOUCHE,
+            );
             let mut m = r.centre();
             m.y += 5.0 * (1.0 - v);
             let coul = th.texte.alpha(v * if verrou { 0.36 } else { 1.0 });
@@ -175,7 +198,11 @@ impl Barre {
             let l = ui.largeur("Pro", st) + 12.0;
             let b = rect(r.centre().x - l / 2.0, c.y - 7.0, l, 16.0);
             ui.t.ombre(b, 8.0, 5.0, 1.5, th.noir_ombre(0.20));
-            ui.t.arrondi(b, 8.0, crate::couleur::Pinceau::vertical(b.y, b.bas(), th.accent_haut, th.accent_bas));
+            ui.t.arrondi(
+                b,
+                8.0,
+                crate::couleur::Pinceau::vertical(b.y, b.bas(), th.accent_haut, th.accent_bas),
+            );
             ui.texte(b, "Pro", st.centre(), th.sur_accent);
             ui.couche_fin();
         }
@@ -204,7 +231,9 @@ impl Barre {
         }
 
         // Étiquette : elle suit la surbrillance, son texte se fond dans le suivant.
-        let nom = survole.map(|s| s.1).filter(|n| !(self.etage && *n == "Retardateur"));
+        let nom = survole
+            .map(|s| s.1)
+            .filter(|n| !(self.etage && *n == "Retardateur"));
         let ae = ui.oui(id("etiq"), nom.is_some(), Ressort::VIF);
         if let Some(n) = nom {
             let l = ui.largeur(n, T_CORPS) + 24.0;
@@ -238,8 +267,18 @@ impl Barre {
         let m = pt(c.x, c.y + 0.9 * k);
         ui.t.disque(m, 7.6 * k, ui.th.accent.alpha(0.14 * a));
         ui.t.cercle(m, 7.6 * k, 1.5 * k, coul);
-        ui.t.segment(pt(c.x - 1.9 * k, c.y - 8.9 * k), pt(c.x + 1.9 * k, c.y - 8.9 * k), 1.5 * k, coul);
+        ui.t.segment(
+            pt(c.x - 1.9 * k, c.y - 8.9 * k),
+            pt(c.x + 1.9 * k, c.y - 8.9 * k),
+            1.5 * k,
+            coul,
+        );
         let st = Style::de(if self.retard >= 10 { 9.5 } else { 11.0 }, 700).centre();
-        ui.texte(Rect::autour(m, 20.0, 16.0), &self.retard.to_string(), st, coul);
+        ui.texte(
+            Rect::autour(m, 20.0, 16.0),
+            &self.retard.to_string(),
+            st,
+            coul,
+        );
     }
 }

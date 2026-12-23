@@ -42,7 +42,11 @@ pub struct Theme {
     pub scene_point: Couleur,
 }
 
-pub const AURORE: [(f32, Couleur); 3] = [(0.0, hex(0xFFC06B)), (0.55, hex(0xFF7E6B)), (1.0, hex(0xF0509A))];
+pub const AURORE: [(f32, Couleur); 3] = [
+    (0.0, hex(0xFFC06B)),
+    (0.55, hex(0xFF7E6B)),
+    (1.0, hex(0xF0509A)),
+];
 
 impl Theme {
     pub fn clair() -> Theme {
@@ -131,7 +135,11 @@ impl Theme {
 
     /// Contraste élevé de Windows : fonds unis, bords nets, plus de verre.
     pub fn contraste(mut self) -> Theme {
-        let (fond, encre) = if self.sombre { (NOIR, BLANC) } else { (BLANC, NOIR) };
+        let (fond, encre) = if self.sombre {
+            (NOIR, BLANC)
+        } else {
+            (BLANC, NOIR)
+        };
         self.contraste = true;
         self.transparence = false;
         for c in [
@@ -164,7 +172,10 @@ impl Theme {
     }
 
     pub fn noir_ombre(&self, a: f32) -> Couleur {
-        hexa(if self.sombre { 0x000000 } else { 0x0C1626 }, (a * self.ombre).min(0.85))
+        hexa(
+            if self.sombre { 0x000000 } else { 0x0C1626 },
+            (a * self.ombre).min(0.85),
+        )
     }
 }
 
@@ -174,12 +185,28 @@ mod tests {
 
     #[test]
     fn les_textes_se_lisent() {
-        for t in [Theme::clair(), Theme::nuit(), Theme::clair().contraste(), Theme::nuit().contraste()] {
+        for t in [
+            Theme::clair(),
+            Theme::nuit(),
+            Theme::clair().contraste(),
+            Theme::nuit().contraste(),
+        ] {
             for fond in [t.fond, t.contenu, t.carte, t.verre_plein] {
-                for (nom, c) in [("texte", t.texte), ("texte2", t.texte2), ("texte3", t.texte3), ("accent", t.accent_texte), ("danger", t.danger)] {
+                for (nom, c) in [
+                    ("texte", t.texte),
+                    ("texte2", t.texte2),
+                    ("texte3", t.texte3),
+                    ("accent", t.accent_texte),
+                    ("danger", t.danger),
+                ] {
                     let k = c.contraste(fond);
                     let mini = if nom == "texte3" { 3.6 } else { 4.5 };
-                    assert!(k >= mini, "{nom} sur {} (sombre {}) : {k:.2}", fond.texte_hex(), t.sombre);
+                    assert!(
+                        k >= mini,
+                        "{nom} sur {} (sombre {}) : {k:.2}",
+                        fond.texte_hex(),
+                        t.sombre
+                    );
                 }
             }
             for a in [t.accent, t.accent_haut, t.accent_bas] {

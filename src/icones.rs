@@ -229,9 +229,11 @@ pub fn traces(i: Icone) -> Arc<Vec<Trace>> {
                             T(d) => (Arc::new(Chemin::svg(d)), None, false),
                             P(d) => (Arc::new(Chemin::svg(d)), None, true),
                             D(d, a, b) => (Arc::new(Chemin::svg(d)), Some((a, b)), false),
-                            R(x, y, l, h, r) => {
-                                (Arc::new(Chemin::arrondi(rect(x, y, l, h), [r; 4])), None, false)
-                            }
+                            R(x, y, l, h, r) => (
+                                Arc::new(Chemin::arrondi(rect(x, y, l, h), [r; 4])),
+                                None,
+                                false,
+                            ),
                             C(x, y, r) => (Arc::new(Chemin::cercle(pt(x, y), r)), None, false),
                             B(x, y, r) => (Arc::new(Chemin::cercle(pt(x, y), r)), None, true),
                         })
@@ -249,7 +251,9 @@ impl Toile {
     }
     pub fn icone_ep(&mut self, i: Icone, c: Pt, taille: f32, ep: f32, couleur: Couleur) {
         let k = taille / 20.0;
-        self.pousse(Affine::echelle(k).puis(Affine::deplace(c.x - taille / 2.0, c.y - taille / 2.0)));
+        self.pousse(
+            Affine::echelle(k).puis(Affine::deplace(c.x - taille / 2.0, c.y - taille / 2.0)),
+        );
         for (ch, tirets, plein) in traces(i).iter() {
             if *plein {
                 self.remplir(ch.clone(), couleur);
@@ -267,12 +271,18 @@ impl Toile {
     /// Le Moulinet Aurore : l'icône de l'app, ses pales tournées de `angle` radians.
     pub fn moulinet(&mut self, c: Pt, taille: f32, angle: f32) {
         let k = taille / 256.0;
-        self.pousse(Affine::echelle(k).puis(Affine::deplace(c.x - taille / 2.0, c.y - taille / 2.0)));
+        self.pousse(
+            Affine::echelle(k).puis(Affine::deplace(c.x - taille / 2.0, c.y - taille / 2.0)),
+        );
         let r = rect(8.0, 8.0, 240.0, 240.0);
         self.arrondi(
             r,
             58.0,
-            Pinceau::Lineaire { de: pt(20.0, 10.0), a: pt(236.0, 246.0), arrets: AURORE.to_vec() },
+            Pinceau::Lineaire {
+                de: pt(20.0, 10.0),
+                a: pt(236.0, 246.0),
+                arrets: AURORE.to_vec(),
+            },
         );
         self.arrondi(
             r,
@@ -280,7 +290,11 @@ impl Toile {
             Pinceau::Radial {
                 c: pt(68.0, 37.0),
                 r: 216.0,
-                arrets: vec![(0.0, BLANC.alpha(0.38)), (0.6, BLANC.alpha(0.0)), (1.0, BLANC.alpha(0.0))],
+                arrets: vec![
+                    (0.0, BLANC.alpha(0.38)),
+                    (0.6, BLANC.alpha(0.0)),
+                    (1.0, BLANC.alpha(0.0)),
+                ],
             },
         );
         self.pousse(Affine::autour(pt(128.0, 128.0), 0.8, angle));
@@ -297,7 +311,10 @@ impl Toile {
         let p = PALE.with(|p| p.clone());
         for (i, o) in [1.0, 0.86, 0.72, 0.58].into_iter().enumerate() {
             self.pousse(Affine::autour(pt(128.0, 128.0), 1.0, i as f32 * FRAC_PI_2));
-            self.remplir(Forme::Chemin(p.clone()), couleur.alpha(if degrade { o } else { 1.0 }));
+            self.remplir(
+                Forme::Chemin(p.clone()),
+                couleur.alpha(if degrade { o } else { 1.0 }),
+            );
             self.retire();
         }
     }

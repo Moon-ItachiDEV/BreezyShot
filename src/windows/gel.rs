@@ -32,12 +32,20 @@ unsafe impl Sync for Ecran3d {}
 pub fn ecrans() -> Vec<Ecran> {
     unsafe extern "system" fn un(m: HMONITOR, _: HDC, _: *mut RECT, d: LPARAM) -> BOOL {
         let v = unsafe { &mut *(d.0 as *mut Vec<(bool, Ecran)>) };
-        let mut i = MONITORINFO { cbSize: size_of::<MONITORINFO>() as u32, ..Default::default() };
+        let mut i = MONITORINFO {
+            cbSize: size_of::<MONITORINFO>() as u32,
+            ..Default::default()
+        };
         unsafe {
             if GetMonitorInfoW(m, &mut i).as_bool() {
                 let (mut x, mut y) = (96, 96);
                 let _ = GetDpiForMonitor(m, MDT_EFFECTIVE_DPI, &mut x, &mut y);
-                let e = Ecran { num: 0, r: de_rect(&i.rcMonitor), travail: de_rect(&i.rcWork), k: x as f32 / 96.0 };
+                let e = Ecran {
+                    num: 0,
+                    r: de_rect(&i.rcMonitor),
+                    travail: de_rect(&i.rcWork),
+                    k: x as f32 / 96.0,
+                };
                 v.push((i.dwFlags & 1 != 0, e));
             }
         }
@@ -48,7 +56,10 @@ pub fn ecrans() -> Vec<Ecran> {
         let _ = EnumDisplayMonitors(None, None, Some(un), LPARAM(&mut v as *mut _ as isize));
     }
     v.sort_by_key(|e| (!e.0, e.1.r.x, e.1.r.y));
-    v.into_iter().enumerate().map(|(n, (_, e))| Ecran { num: n as u8, ..e }).collect()
+    v.into_iter()
+        .enumerate()
+        .map(|(n, (_, e))| Ecran { num: n as u8, ..e })
+        .collect()
 }
 
 pub fn de_rect(r: &RECT) -> RectPx {
@@ -67,7 +78,9 @@ pub fn pointeur() -> (i32, i32) {
 
 fn attribut<T: Default>(h: HWND, a: DWMWINDOWATTRIBUTE) -> Option<T> {
     let mut v = T::default();
-    unsafe { DwmGetWindowAttribute(h, a, (&mut v as *mut T).cast(), size_of::<T>() as u32) }.ok().map(|()| v)
+    unsafe { DwmGetWindowAttribute(h, a, (&mut v as *mut T).cast(), size_of::<T>() as u32) }
+        .ok()
+        .map(|()| v)
 }
 
 pub fn cadre_reel(h: HWND) -> Option<RectPx> {
@@ -131,7 +144,9 @@ pub fn fenetres() -> Vec<(isize, RectPx, f32)> {
             }
             let ex = GetWindowLongW(h, GWL_EXSTYLE) as u32;
             let traversee = WS_EX_LAYERED.0 | WS_EX_TRANSPARENT.0;
-            if ex & traversee == traversee || attribut::<u32>(h, DWMWA_CLOAKED).is_some_and(|c| c != 0) {
+            if ex & traversee == traversee
+                || attribut::<u32>(h, DWMWA_CLOAKED).is_some_and(|c| c != 0)
+            {
                 return None;
             }
             if matches!(classe(h).as_str(), "Progman" | "WorkerW") {
@@ -150,7 +165,11 @@ pub fn fenetres() -> Vec<(isize, RectPx, f32)> {
 fn cibles(e: &Ecran, f: &[(isize, RectPx, f32)]) -> Vec<Cible> {
     f.iter()
         .filter(|x| !x.1.inter(&e.r).vide())
-        .map(|x| Cible { hwnd: x.0, r: x.1.decale(-e.r.x, -e.r.y), rayon: x.2 * e.k })
+        .map(|x| Cible {
+            hwnd: x.0,
+            r: x.1.decale(-e.r.x, -e.r.y),
+            rayon: x.2 * e.k,
+        })
         .collect()
 }
 
@@ -164,7 +183,8 @@ pub fn sortie(g: &Gpu, r: &RectPx) -> Option<IDXGIOutput1> {
         if de_rect(&d.DesktopCoordinates) != *r {
             continue;
         }
-        if d.Rotation != DXGI_MODE_ROTATION_IDENTITY && d.Rotation != DXGI_MODE_ROTATION_UNSPECIFIED {
+        if d.Rotation != DXGI_MODE_ROTATION_IDENTITY && d.Rotation != DXGI_MODE_ROTATION_UNSPECIFIED
+        {
             return None;
         }
         if let Ok(s6) = s.cast::<IDXGIOutput6>() {
@@ -204,7 +224,13 @@ fn par_la_carte(g: &Gpu, r: &RectPx) -> Res<ID3D11Texture2D> {
     }
 }
 
-pub fn texture(g: &Gpu, l: u32, h: u32, donnees: Option<&Pixels>, usage: D3D11_USAGE) -> Res<ID3D11Texture2D> {
+pub fn texture(
+    g: &Gpu,
+    l: u32,
+    h: u32,
+    donnees: Option<&Pixels>,
+    usage: D3D11_USAGE,
+) -> Res<ID3D11Texture2D> {
     let lecture = usage == D3D11_USAGE_STAGING;
     let d = D3D11_TEXTURE2D_DESC {
         Width: l,
@@ -212,10 +238,21 @@ pub fn texture(g: &Gpu, l: u32, h: u32, donnees: Option<&Pixels>, usage: D3D11_U
         MipLevels: 1,
         ArraySize: 1,
         Format: DXGI_FORMAT_B8G8R8A8_UNORM,
-        SampleDesc: DXGI_SAMPLE_DESC { Count: 1, Quality: 0 },
+        SampleDesc: DXGI_SAMPLE_DESC {
+            Count: 1,
+            Quality: 0,
+        },
         Usage: usage,
-        BindFlags: if lecture { 0 } else { D3D11_BIND_SHADER_RESOURCE.0 as u32 },
-        CPUAccessFlags: if lecture { D3D11_CPU_ACCESS_READ.0 as u32 } else { 0 },
+        BindFlags: if lecture {
+            0
+        } else {
+            D3D11_BIND_SHADER_RESOURCE.0 as u32
+        },
+        CPUAccessFlags: if lecture {
+            D3D11_CPU_ACCESS_READ.0 as u32
+        } else {
+            0
+        },
         MiscFlags: 0,
     };
     let init = donnees.map(|p| D3D11_SUBRESOURCE_DATA {
@@ -224,7 +261,10 @@ pub fn texture(g: &Gpu, l: u32, h: u32, donnees: Option<&Pixels>, usage: D3D11_U
         SysMemSlicePitch: 0,
     });
     let mut t = None;
-    unsafe { g.d3d.CreateTexture2D(&d, init.as_ref().map(|i| i as *const _), Some(&mut t))? };
+    unsafe {
+        g.d3d
+            .CreateTexture2D(&d, init.as_ref().map(|i| i as *const _), Some(&mut t))?
+    };
     t.ok_or_else(windows::core::Error::empty)
 }
 
@@ -279,7 +319,18 @@ pub fn par_windows(r: &RectPx) -> Option<Pixels> {
         let mut p = None;
         if let Ok(b) = b {
             let avant = SelectObject(dc, b.into());
-            let ok = BitBlt(dc, 0, 0, r.l, r.h, Some(ecran), r.x, r.y, ROP_CODE(SRCCOPY.0 | CAPTUREBLT.0)).is_ok();
+            let ok = BitBlt(
+                dc,
+                0,
+                0,
+                r.l,
+                r.h,
+                Some(ecran),
+                r.x,
+                r.y,
+                ROP_CODE(SRCCOPY.0 | CAPTUREBLT.0),
+            )
+            .is_ok();
             let _ = GdiFlush();
             if ok && !bits.is_null() {
                 let mut q = Pixels::new(r.l as u32, r.h as u32);
@@ -299,8 +350,14 @@ pub fn par_windows(r: &RectPx) -> Option<Pixels> {
 /// Le pointeur de la souris, dessiné à sa place sur une image de l'écran.
 pub fn dessine_pointeur(p: &mut Pixels, r: &RectPx) {
     unsafe {
-        let mut c = CURSORINFO { cbSize: size_of::<CURSORINFO>() as u32, ..Default::default() };
-        if GetCursorInfo(&mut c).is_err() || c.flags != CURSOR_SHOWING || !r.contient(c.ptScreenPos.x, c.ptScreenPos.y) {
+        let mut c = CURSORINFO {
+            cbSize: size_of::<CURSORINFO>() as u32,
+            ..Default::default()
+        };
+        if GetCursorInfo(&mut c).is_err()
+            || c.flags != CURSOR_SHOWING
+            || !r.contient(c.ptScreenPos.x, c.ptScreenPos.y)
+        {
             return;
         }
         if let Some((img, dx, dy)) = image_pointeur(c.hCursor) {
@@ -317,10 +374,23 @@ pub fn image_pointeur(h: HCURSOR) -> Option<(Pixels, i32, i32)> {
         GetIconInfo(h.into(), &mut i).ok()?;
         let (dx, dy) = (i.xHotspot as i32, i.yHotspot as i32);
         let mut b = BITMAP::default();
-        let source = if i.hbmColor.is_invalid() { i.hbmMask } else { i.hbmColor };
-        GetObjectW(source.into(), size_of::<BITMAP>() as i32, Some((&mut b as *mut BITMAP).cast()));
+        let source = if i.hbmColor.is_invalid() {
+            i.hbmMask
+        } else {
+            i.hbmColor
+        };
+        GetObjectW(
+            source.into(),
+            size_of::<BITMAP>() as i32,
+            Some((&mut b as *mut BITMAP).cast()),
+        );
         let l = b.bmWidth.clamp(1, 256);
-        let hh = (if i.hbmColor.is_invalid() { b.bmHeight / 2 } else { b.bmHeight }).clamp(1, 256);
+        let hh = (if i.hbmColor.is_invalid() {
+            b.bmHeight / 2
+        } else {
+            b.bmHeight
+        })
+        .clamp(1, 256);
         let _ = DeleteObject(i.hbmMask.into());
         if !i.hbmColor.is_invalid() {
             let _ = DeleteObject(i.hbmColor.into());
@@ -342,7 +412,10 @@ pub fn image_pointeur(h: HCURSOR) -> Option<(Pixels, i32, i32)> {
         let mut vues = Vec::new();
         for fond in [0u8, 255] {
             let mut bits = std::ptr::null_mut();
-            let Ok(bm) = CreateDIBSection(Some(dc), &info, DIB_RGB_COLORS, &mut bits, None, 0) else { break };
+            let Ok(bm) = CreateDIBSection(Some(dc), &info, DIB_RGB_COLORS, &mut bits, None, 0)
+            else {
+                break;
+            };
             std::slice::from_raw_parts_mut(bits as *mut u8, n).fill(fond);
             let avant = SelectObject(dc, bm.into());
             let _ = DrawIconEx(dc, 0, 0, h.into(), l, hh, 0, None, DI_NORMAL);
@@ -355,7 +428,11 @@ pub fn image_pointeur(h: HCURSOR) -> Option<(Pixels, i32, i32)> {
         ReleaseDC(None, ecran);
         let [noir, blanc] = <[Vec<u8>; 2]>::try_from(vues).ok()?;
         let mut p = Pixels::new(l as u32, hh as u32);
-        for ((n, b), d) in noir.chunks_exact(4).zip(blanc.chunks_exact(4)).zip(p.o.chunks_exact_mut(4)) {
+        for ((n, b), d) in noir
+            .chunks_exact(4)
+            .zip(blanc.chunks_exact(4))
+            .zip(p.o.chunks_exact_mut(4))
+        {
             let ecart = (0..3).map(|c| b[c].saturating_sub(n[c])).max().unwrap_or(0);
             let a = 255 - ecart;
             for c in 0..3 {
@@ -396,12 +473,30 @@ pub fn fige(g: &Gpu, d: Demande) {
 fn un(g: &Gpu, jeton: u32, e: Ecran, cibles: Vec<Cible>, pointeur: bool, recue: Instant) -> bool {
     let (l, h) = (e.r.l as u32, e.r.h as u32);
     let note = |m: &str| {
-        crate::journal::note(&format!("gel ecran {} {l}x{h} {m} {} ms", e.num, recue.elapsed().as_millis()))
+        crate::journal::note(&format!(
+            "gel ecran {} {l}x{h} {m} {} ms",
+            e.num,
+            recue.elapsed().as_millis()
+        ))
     };
     match par_la_carte(g, &e.r) {
         Ok(t) if !pointeur => {
-            let img = Arc::new(Texture { id: nouveau_numero(), l, h, objet: Box::new(Ecran3d(t.clone())) }).into();
-            interne(Interne::Ev(Ev::Gele(jeton, Gele { ecran: e, img, pixels: None, cibles: cibles.clone() })));
+            let img = Arc::new(Texture {
+                id: nouveau_numero(),
+                l,
+                h,
+                objet: Box::new(Ecran3d(t.clone())),
+            })
+            .into();
+            interne(Interne::Ev(Ev::Gele(
+                jeton,
+                Gele {
+                    ecran: e,
+                    img,
+                    pixels: None,
+                    cibles: cibles.clone(),
+                },
+            )));
             note("carte");
             match lit(g, &t, l, h) {
                 Ok(p) => {
@@ -420,7 +515,15 @@ fn un(g: &Gpu, jeton: u32, e: Ecran, cibles: Vec<Cible>, pointeur: bool, recue: 
             if let Ok(mut p) = lit(g, &t, l, h) {
                 dessine_pointeur(&mut p, &e.r);
                 let p = p.partage();
-                interne(Interne::Ev(Ev::Gele(jeton, Gele { ecran: e, img: (&p).into(), pixels: Some(p), cibles })));
+                interne(Interne::Ev(Ev::Gele(
+                    jeton,
+                    Gele {
+                        ecran: e,
+                        img: (&p).into(),
+                        pixels: Some(p),
+                        cibles,
+                    },
+                )));
                 note("carte et pointeur");
                 return true;
             }
@@ -435,7 +538,15 @@ fn un(g: &Gpu, jeton: u32, e: Ecran, cibles: Vec<Cible>, pointeur: bool, recue: 
         dessine_pointeur(&mut p, &e.r);
     }
     let p = p.partage();
-    interne(Interne::Ev(Ev::Gele(jeton, Gele { ecran: e, img: (&p).into(), pixels: Some(p), cibles })));
+    interne(Interne::Ev(Ev::Gele(
+        jeton,
+        Gele {
+            ecran: e,
+            img: (&p).into(),
+            pixels: Some(p),
+            cibles,
+        },
+    )));
     note("windows");
     true
 }

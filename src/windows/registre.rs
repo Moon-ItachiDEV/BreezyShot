@@ -13,7 +13,15 @@ pub fn lit_texte(racine: HKEY, cle: &str, nom: &str) -> Option<String> {
     let mut n = 0u32;
     unsafe {
         let lit = |p, n: &mut u32| {
-            RegGetValueW(racine, PCWSTR(cle.as_ptr()), PCWSTR(nom.as_ptr()), RRF_RT_REG_SZ, None, p, Some(n))
+            RegGetValueW(
+                racine,
+                PCWSTR(cle.as_ptr()),
+                PCWSTR(nom.as_ptr()),
+                RRF_RT_REG_SZ,
+                None,
+                p,
+                Some(n),
+            )
         };
         if lit(None, &mut n) != ERROR_SUCCESS || n == 0 {
             return None;
@@ -48,12 +56,22 @@ pub fn lit_nombre(racine: HKEY, cle: &str, nom: &str) -> Option<u32> {
 fn ecrit(cle: &str, nom: &str, genre: REG_VALUE_TYPE, o: &[u8]) -> bool {
     let (cle, nom) = (large(cle), large(nom));
     unsafe {
-        RegSetKeyValueW(UTILISATEUR, PCWSTR(cle.as_ptr()), PCWSTR(nom.as_ptr()), genre.0, Some(o.as_ptr().cast()), o.len() as u32)
-            == ERROR_SUCCESS
+        RegSetKeyValueW(
+            UTILISATEUR,
+            PCWSTR(cle.as_ptr()),
+            PCWSTR(nom.as_ptr()),
+            genre.0,
+            Some(o.as_ptr().cast()),
+            o.len() as u32,
+        ) == ERROR_SUCCESS
     }
 }
 pub fn ecrit_texte(cle: &str, nom: &str, v: &str) -> bool {
-    let o: Vec<u8> = v.encode_utf16().chain([0]).flat_map(u16::to_le_bytes).collect();
+    let o: Vec<u8> = v
+        .encode_utf16()
+        .chain([0])
+        .flat_map(u16::to_le_bytes)
+        .collect();
     ecrit(cle, nom, REG_SZ, &o)
 }
 pub fn ecrit_nombre(cle: &str, nom: &str, v: u32) -> bool {

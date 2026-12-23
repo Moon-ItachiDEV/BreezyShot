@@ -10,7 +10,11 @@ use windows::Win32::Graphics::DirectWrite::*;
 
 pub struct MiseNative(pub IDWriteTextLayout);
 
-type Cle = (String, (Famille, u32, u16, bool, Aligne, u32, bool), Option<u32>);
+type Cle = (
+    String,
+    (Famille, u32, u16, bool, Aligne, u32, bool),
+    Option<u32>,
+);
 
 pub struct Ecriture {
     usine: IDWriteFactory,
@@ -73,7 +77,11 @@ impl Ecriture {
                 self.famille(s),
                 None,
                 DWRITE_FONT_WEIGHT(s.graisse as i32),
-                if s.italique { DWRITE_FONT_STYLE_ITALIC } else { DWRITE_FONT_STYLE_NORMAL },
+                if s.italique {
+                    DWRITE_FONT_STYLE_ITALIC
+                } else {
+                    DWRITE_FONT_STYLE_NORMAL
+                },
                 DWRITE_FONT_STRETCH_NORMAL,
                 s.corps,
                 w!("fr-FR"),
@@ -81,7 +89,11 @@ impl Ecriture {
             // Hauteurs fixes : un caractère d'une autre police ne décale pas la ligne.
             let naturelle = s.corps * 1.33;
             let h = if s.ligne > 0.0 { s.ligne } else { naturelle };
-            f.SetLineSpacing(DWRITE_LINE_SPACING_METHOD_UNIFORM, h, (h - naturelle) / 2.0 + s.corps * 1.079)?;
+            f.SetLineSpacing(
+                DWRITE_LINE_SPACING_METHOD_UNIFORM,
+                h,
+                (h - naturelle) / 2.0 + s.corps * 1.079,
+            )?;
             f.SetTextAlignment(match s.aligne {
                 Aligne::Gauche => DWRITE_TEXT_ALIGNMENT_LEADING,
                 Aligne::Centre => DWRITE_TEXT_ALIGNMENT_CENTER,
@@ -107,8 +119,17 @@ impl Ecriture {
             }
             if s.famille == Famille::Chiffres {
                 let y = self.usine.CreateTypography()?;
-                y.AddFontFeature(DWRITE_FONT_FEATURE { nameTag: DWRITE_FONT_FEATURE_TAG_TABULAR_FIGURES, parameter: 1 })?;
-                c.SetTypography(&y, DWRITE_TEXT_RANGE { startPosition: 0, length: t.len() as u32 })?;
+                y.AddFontFeature(DWRITE_FONT_FEATURE {
+                    nameTag: DWRITE_FONT_FEATURE_TAG_TABULAR_FIGURES,
+                    parameter: 1,
+                })?;
+                c.SetTypography(
+                    &y,
+                    DWRITE_TEXT_RANGE {
+                        startPosition: 0,
+                        length: t.len() as u32,
+                    },
+                )?;
             }
             if s.coupe {
                 let cle = (s.corps * 64.0) as u32 ^ ((s.graisse as u32) << 16);
@@ -121,7 +142,11 @@ impl Ecriture {
                         p
                     }
                 };
-                let r = DWRITE_TRIMMING { granularity: DWRITE_TRIMMING_GRANULARITY_CHARACTER, delimiter: 0, delimiterCount: 0 };
+                let r = DWRITE_TRIMMING {
+                    granularity: DWRITE_TRIMMING_GRANULARITY_CHARACTER,
+                    delimiter: 0,
+                    delimiterCount: 0,
+                };
                 c.SetTrimming(&r, &p)?;
             }
             let mut m = DWRITE_TEXT_METRICS::default();
@@ -194,25 +219,39 @@ impl Ecriture {
                 y += l.height;
                 u = fin;
             }
-            Ok(Mise { texte: texte.into(), style: *s, l: large, h: m.height, lignes, natif: Box::new(MiseNative(c)) })
+            Ok(Mise {
+                texte: texte.into(),
+                style: *s,
+                l: large,
+                h: m.height,
+                lignes,
+                natif: Box::new(MiseNative(c)),
+            })
         }
     }
 }
 
 impl Polices for Ecriture {
     fn mettre(&self, texte: &str, s: &Style, largeur: Option<f32>) -> Rc<Mise> {
-        let cle = (texte.to_string(), s.cle(), largeur.map(|l| (l * 16.0) as u32));
+        let cle = (
+            texte.to_string(),
+            s.cle(),
+            largeur.map(|l| (l * 16.0) as u32),
+        );
         if let Some(m) = self.garde.borrow().get(&cle) {
             return m.clone();
         }
-        let m = Rc::new(self.compose(texte, s, largeur.map(|l| (l * 16.0).floor() / 16.0)).unwrap_or_else(|_| Mise {
-            texte: texte.into(),
-            style: *s,
-            l: 0.0,
-            h: s.corps * 1.33,
-            lignes: Vec::new(),
-            natif: Box::new(()),
-        }));
+        let m = Rc::new(
+            self.compose(texte, s, largeur.map(|l| (l * 16.0).floor() / 16.0))
+                .unwrap_or_else(|_| Mise {
+                    texte: texte.into(),
+                    style: *s,
+                    l: 0.0,
+                    h: s.corps * 1.33,
+                    lignes: Vec::new(),
+                    natif: Box::new(()),
+                }),
+        );
         let mut g = self.garde.borrow_mut();
         if g.len() > 3000 {
             g.clear();

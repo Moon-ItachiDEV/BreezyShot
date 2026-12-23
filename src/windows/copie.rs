@@ -33,11 +33,20 @@ pub fn prepare(c: &Contenu) -> Result<Prete, String> {
         }
         Contenu::Texte(t) => {
             let t = t.replace("\r\n", "\n").replace('\n', "\r\n");
-            v.push((TEXTE, t.encode_utf16().chain([0]).flat_map(u16::to_le_bytes).collect()));
+            v.push((
+                TEXTE,
+                t.encode_utf16()
+                    .chain([0])
+                    .flat_map(u16::to_le_bytes)
+                    .collect(),
+            ));
         }
         Contenu::Fichiers(f) => {
             v.push((FICHIERS, depot(f)));
-            v.push((format(w!("Preferred DropEffect")), 1u32.to_le_bytes().to_vec()));
+            v.push((
+                format(w!("Preferred DropEffect")),
+                1u32.to_le_bytes().to_vec(),
+            ));
         }
     }
     Ok(Prete(v))
@@ -91,7 +100,8 @@ pub fn pose(h: HWND, p: &Prete) -> Result<bool, String> {
             Ok(())
         })();
         let _ = CloseClipboard();
-        r.map(|()| true).map_err(|_| "Windows a refusé la copie.".to_string())
+        r.map(|()| true)
+            .map_err(|_| "Windows a refusé la copie.".to_string())
     }
 }
 

@@ -2,7 +2,9 @@
 
 use windows::core::{s, w, BOOL, PCWSTR};
 use windows::Win32::Foundation::HMODULE;
-use windows::Win32::System::LibraryLoader::{GetProcAddress, LoadLibraryExW, LOAD_LIBRARY_SEARCH_SYSTEM32};
+use windows::Win32::System::LibraryLoader::{
+    GetProcAddress, LoadLibraryExW, LOAD_LIBRARY_SEARCH_SYSTEM32,
+};
 
 static GOUTTE: &[u8] = include_bytes!("../../ressources/goutte.wav");
 
@@ -19,7 +21,11 @@ pub fn goutte() {
         });
         if let Some(j) = j {
             unsafe {
-                let _ = j(PCWSTR(GOUTTE.as_ptr().cast()), HMODULE::default(), MEMOIRE_ASYNC_SANS_REPLI);
+                let _ = j(
+                    PCWSTR(GOUTTE.as_ptr().cast()),
+                    HMODULE::default(),
+                    MEMOIRE_ASYNC_SANS_REPLI,
+                );
             }
         }
     });

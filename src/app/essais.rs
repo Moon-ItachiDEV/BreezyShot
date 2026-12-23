@@ -35,10 +35,25 @@ impl Hote {
     pub fn new(nom: &str) -> Hote {
         let d = fichiers::essai(nom);
         let ecrans = vec![
-            Ecran { num: 0, r: rect_px(0, 0, 800, 600), travail: rect_px(0, 0, 800, 560), k: 1.0 },
-            Ecran { num: 1, r: rect_px(800, 0, 800, 600), travail: rect_px(800, 0, 800, 600), k: 1.25 },
+            Ecran {
+                num: 0,
+                r: rect_px(0, 0, 800, 600),
+                travail: rect_px(0, 0, 800, 560),
+                k: 1.0,
+            },
+            Ecran {
+                num: 1,
+                r: rect_px(800, 0, 800, 600),
+                travail: rect_px(800, 0, 800, 600),
+                k: 1.25,
+            },
         ];
-        let s = Systeme { sombre: false, contraste: false, anime: true, transparence: true };
+        let s = Systeme {
+            sombre: false,
+            contraste: false,
+            anime: true,
+            transparence: true,
+        };
         Hote {
             app: App::new(d, s, ecrans),
             t: 100.0,
@@ -58,7 +73,10 @@ impl Hote {
 
     pub fn pro(nom: &str) -> Hote {
         let mut h = Hote::new(nom);
-        h.app.licence = Some(Licence { id: "E".into(), essai: true });
+        h.app.licence = Some(Licence {
+            id: "E".into(),
+            essai: true,
+        });
         h
     }
 
@@ -96,13 +114,25 @@ impl Hote {
                     if seul.is_some_and(|s| s != ecran.num) {
                         continue;
                     }
-                    let cibles = vec![Cible { hwnd: 7, r: rect_px(100, 100, 300, 200), rayon: 8.0 }];
+                    let cibles = vec![Cible {
+                        hwnd: 7,
+                        r: rect_px(100, 100, 300, 200),
+                        rayon: 8.0,
+                    }];
                     let img = (&self.ecran).into();
                     let pixels = (!self.tardif).then(|| self.ecran.clone());
                     if self.tardif {
                         self.tarde = Some((jeton, ecran.num));
                     }
-                    self.app.recoit(Ev::Gele(jeton, Gele { ecran, img, pixels, cibles }));
+                    self.app.recoit(Ev::Gele(
+                        jeton,
+                        Gele {
+                            ecran,
+                            img,
+                            pixels,
+                            cibles,
+                        },
+                    ));
                 }
             }
             Effet::Fil(f) => {
@@ -152,7 +182,16 @@ impl Hote {
 
     pub fn souris(&mut self, f: Fen, x: f32, y: f32, appui: bool, bouton: bool, relache: bool) {
         self.t += 1.0 / 120.0;
-        self.passe(f, Entrees { souris: Some(pt(x, y)), appui, bouton, relache, ..Default::default() });
+        self.passe(
+            f,
+            Entrees {
+                souris: Some(pt(x, y)),
+                appui,
+                bouton,
+                relache,
+                ..Default::default()
+            },
+        );
     }
     pub fn clic(&mut self, f: Fen, x: f32, y: f32) {
         self.souris(f, x, y, false, false, false);
@@ -168,8 +207,19 @@ impl Hote {
     }
     pub fn touche(&mut self, f: Fen, touche: Touche, mods: Mods) {
         self.t += 1.0 / 120.0;
-        let frappes = vec![Frappe { touche, mods, repete: false }];
-        self.passe(f, Entrees { frappes, mods, ..Default::default() });
+        let frappes = vec![Frappe {
+            touche,
+            mods,
+            repete: false,
+        }];
+        self.passe(
+            f,
+            Entrees {
+                frappes,
+                mods,
+                ..Default::default()
+            },
+        );
     }
     pub fn derniere_image(&self) -> Image {
         match self.copies.last() {
@@ -197,7 +247,12 @@ impl Drop for Hote {
 }
 
 const V: Fen = Fen::Voile(0);
-const RIEN: Mods = Mods { ctrl: false, maj: false, alt: false, win: false };
+const RIEN: Mods = Mods {
+    ctrl: false,
+    maj: false,
+    alt: false,
+    win: false,
+};
 
 #[test]
 fn une_zone_se_copie_et_se_pose_en_vignette() {
@@ -211,7 +266,11 @@ fn une_zone_se_copie_et_se_pose_en_vignette() {
     assert_eq!(i.lire(0, 0).unwrap().texte_hex(), "#FF8000");
     assert_eq!(h.sons, 1);
     h.attend(1.0);
-    assert_eq!(h.ouvertes, BTreeSet::from([Fen::Vignettes]), "l'envol fini, les voiles sont partis");
+    assert_eq!(
+        h.ouvertes,
+        BTreeSet::from([Fen::Vignettes]),
+        "l'envol fini, les voiles sont partis"
+    );
     h.attend(7.0);
     assert!(h.ouvertes.is_empty(), "la vignette part seule");
     assert!(h.app.prises.is_empty(), "plus rien en mémoire");
@@ -226,7 +285,14 @@ fn echap_et_le_clic_droit_annulent() {
     assert!(h.ouvertes.is_empty() && h.copies.is_empty());
     h.action(Action::Fenetre);
     h.t += 0.01;
-    h.passe(V, Entrees { souris: Some(pt(5.0, 5.0)), droit: true, ..Default::default() });
+    h.passe(
+        V,
+        Entrees {
+            souris: Some(pt(5.0, 5.0)),
+            droit: true,
+            ..Default::default()
+        },
+    );
     h.attend(0.4);
     assert!(h.ouvertes.is_empty() && h.app.etape.libre());
 }
@@ -339,7 +405,9 @@ fn sans_vignette_le_bandeau_dit_tout_une_fois() {
     h.app.reglages.vignette = false;
     h.app.reglages.enregistrer = true;
     h.action(Action::PleinEcran);
-    let Some(Vue::Bandeau(b)) = h.app.vues.get(&Fen::Bandeau) else { panic!("pas de bandeau") };
+    let Some(Vue::Bandeau(b)) = h.app.vues.get(&Fen::Bandeau) else {
+        panic!("pas de bandeau")
+    };
     assert_eq!(b.texte(), "Copié et enregistré");
     h.attend(4.0);
     assert!(h.ouvertes.is_empty());
@@ -348,13 +416,21 @@ fn sans_vignette_le_bandeau_dit_tout_une_fois() {
 #[test]
 fn sans_licence_rien_de_pro() {
     let mut h = Hote::new("gratuit");
-    for a in [Action::Texte, Action::Video, Action::Gif, Action::Defilante, Action::Historique] {
+    for a in [
+        Action::Texte,
+        Action::Video,
+        Action::Gif,
+        Action::Defilante,
+        Action::Historique,
+    ] {
         h.action(a);
         assert!(h.ouvertes.is_empty(), "{a:?}");
     }
     h.app.pointeur = (790, 590);
     h.app.ouvre_menu();
-    let Some(Vue::Menu(m)) = h.app.vues.get(&Fen::Menu) else { panic!() };
+    let Some(Vue::Menu(m)) = h.app.vues.get(&Fen::Menu) else {
+        panic!()
+    };
     assert!(m.lignes.iter().flatten().all(|l| !l.0.pro()));
     let p = &h.app.poses[&Fen::Menu].r;
     assert!(p.bas() <= 600 + 40 && p.y >= -40, "le menu tient à l'écran");
@@ -363,7 +439,18 @@ fn sans_licence_rien_de_pro() {
 impl Hote {
     fn touche_ici(&mut self, f: Fen, touche: Touche) {
         self.t += 0.01;
-        let frappes = vec![Frappe { touche, mods: RIEN, repete: false }];
-        self.passe(f, Entrees { frappes, souris: Some(pt(100.0, 100.0)), ..Default::default() });
+        let frappes = vec![Frappe {
+            touche,
+            mods: RIEN,
+            repete: false,
+        }];
+        self.passe(
+            f,
+            Entrees {
+                frappes,
+                souris: Some(pt(100.0, 100.0)),
+                ..Default::default()
+            },
+        );
     }
 }

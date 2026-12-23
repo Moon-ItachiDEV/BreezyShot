@@ -50,17 +50,51 @@ pub enum Cache {
 
 #[derive(Clone, Debug, PartialEq)]
 pub enum Corps {
-    Fleche { a: Pt, b: Pt, c: Option<Pt>, double: bool },
-    Rectangle { r: Rect, plein: bool, arrondi: f32 },
-    Ellipse { r: Rect, plein: bool },
-    Ligne { a: Pt, b: Pt },
+    Fleche {
+        a: Pt,
+        b: Pt,
+        c: Option<Pt>,
+        double: bool,
+    },
+    Rectangle {
+        r: Rect,
+        plein: bool,
+        arrondi: f32,
+    },
+    Ellipse {
+        r: Rect,
+        plein: bool,
+    },
+    Ligne {
+        a: Pt,
+        b: Pt,
+    },
     Stylo(Vec<Pt>),
     Surligneur(Vec<Pt>),
     /// `boite` : la place du texte, mesurée par la vue.
-    Texte { en: Pt, texte: String, taille: f32, gras: bool, style: StyleTexte, boite: (f32, f32) },
-    Numero { c: Pt, rayon: f32, ordre: f64 },
-    Masque { r: Rect, cache: Cache, force: u8, graine: u32 },
-    Projecteur { r: Rect, ovale: bool },
+    Texte {
+        en: Pt,
+        texte: String,
+        taille: f32,
+        gras: bool,
+        style: StyleTexte,
+        boite: (f32, f32),
+    },
+    Numero {
+        c: Pt,
+        rayon: f32,
+        ordre: f64,
+    },
+    Masque {
+        r: Rect,
+        cache: Cache,
+        force: u8,
+        graine: u32,
+    },
+    Projecteur {
+        r: Rect,
+        ovale: bool,
+    },
 }
 
 #[derive(Clone, Debug, PartialEq)]
@@ -101,7 +135,14 @@ pub struct Fond {
 
 impl Default for Fond {
     fn default() -> Fond {
-        Fond { uni: false, degrade: 0, couleur: hex(0xE8ECF2), marge: 1, arrondi: 1, ombre: true }
+        Fond {
+            uni: false,
+            degrade: 0,
+            couleur: hex(0xE8ECF2),
+            marge: 1,
+            arrondi: 1,
+            ombre: true,
+        }
     }
 }
 
@@ -128,14 +169,21 @@ fn cadre_de(p: &[Pt], marge: f32) -> Rect {
     if p.is_empty() {
         return Rect::default();
     }
-    rect(x0 - marge, y0 - marge, x1 - x0 + 2.0 * marge, y1 - y0 + 2.0 * marge)
+    rect(
+        x0 - marge,
+        y0 - marge,
+        x1 - x0 + 2.0 * marge,
+        y1 - y0 + 2.0 * marge,
+    )
 }
 
 fn distance_ligne(p: Pt, l: &[Pt]) -> f32 {
     if l.len() == 1 {
         return (p - l[0]).norme();
     }
-    l.windows(2).map(|s| distance_segment(p, s[0], s[1])).fold(f32::MAX, f32::min)
+    l.windows(2)
+        .map(|s| distance_segment(p, s[0], s[1]))
+        .fold(f32::MAX, f32::min)
 }
 
 /// Point et direction d'une flèche, droite ou courbe, à `t` de son départ.
@@ -143,14 +191,19 @@ fn sur_fleche(a: Pt, b: Pt, c: Option<Pt>, t: f32) -> (Pt, Pt) {
     let c = c.unwrap_or(a.vers(b, 0.5));
     let (p, q) = (a.vers(c, t), c.vers(b, t));
     let d = (q - p).unite();
-    (p.vers(q, t), if d.norme() < 0.5 { (b - a).unite() } else { d })
+    (
+        p.vers(q, t),
+        if d.norme() < 0.5 { (b - a).unite() } else { d },
+    )
 }
 
 fn points_fleche(a: Pt, b: Pt, c: Option<Pt>, n: usize) -> Vec<Pt> {
     if c.is_none() {
         return vec![a, b];
     }
-    (0..=n).map(|i| sur_fleche(a, b, c, i as f32 / n as f32).0).collect()
+    (0..=n)
+        .map(|i| sur_fleche(a, b, c, i as f32 / n as f32).0)
+        .collect()
 }
 
 fn longueur(l: &[Pt]) -> f32 {
@@ -239,7 +292,14 @@ pub fn boite(a: Pt, b: Pt, carre: bool) -> Rect {
 
 impl Objet {
     pub fn new(corps: Corps, couleur: Couleur, epaisseur: u8, opacite: f32) -> Objet {
-        Objet { id: 0, corps, couleur, epaisseur, opacite, gommes: Vec::new() }
+        Objet {
+            id: 0,
+            corps,
+            couleur,
+            epaisseur,
+            opacite,
+            gommes: Vec::new(),
+        }
     }
 
     pub fn trait_(&self) -> f32 {
@@ -255,7 +315,10 @@ impl Objet {
     pub fn est_encre(&self) -> bool {
         !matches!(
             self.corps,
-            Corps::Texte { .. } | Corps::Numero { .. } | Corps::Masque { .. } | Corps::Projecteur { .. }
+            Corps::Texte { .. }
+                | Corps::Numero { .. }
+                | Corps::Masque { .. }
+                | Corps::Projecteur { .. }
         )
     }
 
@@ -273,7 +336,9 @@ impl Objet {
     /// Boîte de la forme : contour de choix et poignées.
     pub fn cadre(&self) -> Rect {
         match &self.corps {
-            Corps::Fleche { a, b, c, .. } => cadre_de(&points_fleche(*a, *b, *c, 16), self.pointe() * 0.6),
+            Corps::Fleche { a, b, c, .. } => {
+                cadre_de(&points_fleche(*a, *b, *c, 16), self.pointe() * 0.6)
+            }
             Corps::Ligne { a, b } => cadre_de(&[*a, *b], self.trait_()),
             Corps::Rectangle { r, .. } | Corps::Ellipse { r, .. } => *r,
             Corps::Masque { r, .. } | Corps::Projecteur { r, .. } => *r,
@@ -286,10 +351,17 @@ impl Objet {
     pub fn poignees(&self) -> Vec<(Pt, Poignee)> {
         match &self.corps {
             Corps::Fleche { a, b, c, .. } => {
-                vec![(*a, Poignee::A), (*b, Poignee::B), (sur_fleche(*a, *b, *c, 0.5).0, Poignee::Courbe)]
+                vec![
+                    (*a, Poignee::A),
+                    (*b, Poignee::B),
+                    (sur_fleche(*a, *b, *c, 0.5).0, Poignee::Courbe),
+                ]
             }
             Corps::Ligne { a, b } => vec![(*a, Poignee::A), (*b, Poignee::B)],
-            _ => (0..4).zip(self.cadre().coins()).map(|(i, p)| (p, Poignee::Coin(i))).collect(),
+            _ => (0..4)
+                .zip(self.cadre().coins())
+                .map(|(i, p)| (p, Poignee::Coin(i)))
+                .collect(),
         }
     }
 
@@ -331,7 +403,9 @@ impl Objet {
     }
 
     fn gomme_en(&self, p: Pt) -> bool {
-        self.gommes.iter().any(|g| distance_ligne(p, &g.points) <= g.largeur / 2.0)
+        self.gommes
+            .iter()
+            .any(|g| distance_ligne(p, &g.points) <= g.largeur / 2.0)
     }
 
     /// Le point est-il sur l'objet, à `tol` près ?
@@ -344,16 +418,26 @@ impl Objet {
                 if *ovale {
                     (dans_ellipse(r, p) - 1.0).abs() * r.l.min(r.h) / 2.0 < m
                 } else {
-                    r.gonfle(m).contient(p) && !(r.l > 2.0 * m && r.h > 2.0 * m && r.reduit(m).contient(p))
+                    r.gonfle(m).contient(p)
+                        && !(r.l > 2.0 * m && r.h > 2.0 * m && r.reduit(m).contient(p))
                 }
             }
-            Corps::Texte { .. } | Corps::Numero { .. } | Corps::Masque { .. } => self.cadre().gonfle(tol).contient(p),
+            Corps::Texte { .. } | Corps::Numero { .. } | Corps::Masque { .. } => {
+                self.cadre().gonfle(tol).contient(p)
+            }
             _ => {
                 if self.plein_contient(p) {
                     return !self.gomme_en(p);
                 }
-                let marge = if matches!(self.corps, Corps::Surligneur(_)) { 2.0 } else { t.max(tol) };
-                let pres = self.lignes().iter().any(|(l, d)| distance_ligne(p, l) < d + marge);
+                let marge = if matches!(self.corps, Corps::Surligneur(_)) {
+                    2.0
+                } else {
+                    t.max(tol)
+                };
+                let pres = self
+                    .lignes()
+                    .iter()
+                    .any(|(l, d)| distance_ligne(p, l) < d + marge);
                 pres && (self.gommes.is_empty() || self.reste_pres(p, tol.max(t)))
             }
         }
@@ -384,7 +468,9 @@ impl Objet {
                 return true;
             }
         }
-        if let Corps::Rectangle { r, plein: true, .. } | Corps::Ellipse { r, plein: true } = &self.corps {
+        if let Corps::Rectangle { r, plein: true, .. } | Corps::Ellipse { r, plein: true } =
+            &self.corps
+        {
             for j in 1..24 {
                 for i in 1..24 {
                     let q = pt(r.x + r.l * i as f32 / 24.0, r.y + r.h * j as f32 / 24.0);
@@ -411,7 +497,9 @@ impl Objet {
             || self.lignes().iter().any(|(l, d)| {
                 l.windows(2).any(|s| {
                     let n = ((s[1] - s[0]).norme() / r.max(1.0)).ceil().max(1.0) as usize;
-                    (0..=n).any(|i| distance_segment(s[0].vers(s[1], i as f32 / n as f32), a, b) <= r + d)
+                    (0..=n).any(|i| {
+                        distance_segment(s[0].vers(s[1], i as f32 / n as f32), a, b) <= r + d
+                    })
                 }) || (l.len() == 1 && distance_segment(l[0], a, b) <= r + d)
             })
     }
@@ -432,7 +520,10 @@ impl Objet {
                 *a = f(*a);
                 *b = f(*b);
             }
-            Corps::Rectangle { r, .. } | Corps::Ellipse { r, .. } | Corps::Masque { r, .. } | Corps::Projecteur { r, .. } => {
+            Corps::Rectangle { r, .. }
+            | Corps::Ellipse { r, .. }
+            | Corps::Masque { r, .. }
+            | Corps::Projecteur { r, .. } => {
                 *r = Rect::de_points(f(r.origine()), f(pt(r.droite(), r.bas())));
             }
             Corps::Stylo(p) | Corps::Surligneur(p) => p.iter_mut().for_each(|q| *q = f(*q)),
@@ -454,12 +545,21 @@ impl Objet {
         *self = q.clone();
         match (poignee, &mut self.corps) {
             (Poignee::A | Poignee::B, Corps::Fleche { a, b, .. } | Corps::Ligne { a, b }) => {
-                let (fixe, libre) = if poignee == Poignee::A { (*b, *a) } else { (*a, *b) };
+                let (fixe, libre) = if poignee == Poignee::A {
+                    (*b, *a)
+                } else {
+                    (*a, *b)
+                };
                 let mut n = if garde { cale(fixe, p) } else { p };
                 let mini = 12.0 / z;
                 if (n - fixe).norme() < mini {
                     let u = (n - fixe).unite();
-                    n = fixe + if u.norme() > 0.5 { u } else { (libre - fixe).unite() } * mini;
+                    n = fixe
+                        + if u.norme() > 0.5 {
+                            u
+                        } else {
+                            (libre - fixe).unite()
+                        } * mini;
                 }
                 // La similitude qui porte l'ancien segment sur le nouveau : la courbe et les
                 // passages de gomme suivent l'encre.
@@ -477,7 +577,11 @@ impl Objet {
                 let (m, u) = (a.vers(*b, 0.5), (*b - *a).unite());
                 let l = (*b - *a).norme();
                 let e = p - m;
-                let long = if garde { 0.0 } else { e.scalaire(u).clamp(-l / 4.0, l / 4.0) };
+                let long = if garde {
+                    0.0
+                } else {
+                    e.scalaire(u).clamp(-l / 4.0, l / 4.0)
+                };
                 let ecart = e.scalaire(u.normale());
                 // Ramenée près de la corde, la flèche redevient droite.
                 *c = (ecart.abs() >= 6.0 / z).then(|| m + (u * long + u.normale() * ecart) * 2.0);
@@ -491,9 +595,14 @@ impl Objet {
         let o = q.cadre();
         let fixe = o.coins()[((i + 2) % 4) as usize];
         let (gauche, haut) = (i == 0 || i == 3, i < 2);
-        let (mut kx, mut ky) = ((p.x - fixe.x).abs() / o.l.max(1.0), (p.y - fixe.y).abs() / o.h.max(1.0));
+        let (mut kx, mut ky) = (
+            (p.x - fixe.x).abs() / o.l.max(1.0),
+            (p.y - fixe.y).abs() / o.h.max(1.0),
+        );
         match &mut self.corps {
-            Corps::Texte { en, taille, boite, .. } => {
+            Corps::Texte {
+                en, taille, boite, ..
+            } => {
                 let n = (*taille * kx.max(ky)).clamp(10.0, 240.0).round();
                 let k = n / *taille;
                 *taille = n;
@@ -503,8 +612,16 @@ impl Objet {
             }
             Corps::Numero { c, rayon, .. } => {
                 *rayon = (*rayon * kx.max(ky)).clamp(8.0, 400.0);
-                c.x = if gauche { fixe.x - *rayon } else { fixe.x + *rayon };
-                c.y = if haut { fixe.y - *rayon } else { fixe.y + *rayon };
+                c.x = if gauche {
+                    fixe.x - *rayon
+                } else {
+                    fixe.x + *rayon
+                };
+                c.y = if haut {
+                    fixe.y - *rayon
+                } else {
+                    fixe.y + *rayon
+                };
             }
             _ => {
                 let mini = 10.0 / z;
@@ -544,7 +661,10 @@ impl Objet {
                 let total = longueur(&l).max(1.0);
                 let (t0, t1) = (if *double { w * 0.55 } else { w * 0.2 }, w * 0.6);
                 // Le corps s'élargit du départ jusqu'à l'entrée de la pointe.
-                let (debut, fin) = (if *double { h * 0.72 / total } else { 0.0 }, 1.0 - h * 0.72 / total);
+                let (debut, fin) = (
+                    if *double { h * 0.72 / total } else { 0.0 },
+                    1.0 - h * 0.72 / total,
+                );
                 let n = if c.is_some() { 28 } else { 1 };
                 let (mut g, mut d) = (Vec::new(), Vec::new());
                 for i in 0..=n {
@@ -596,7 +716,11 @@ impl Objet {
             Corps::Stylo(p) | Corps::Surligneur(p) => t.push((ligne_lisse(p), e + plus)),
             _ => return None,
         }
-        let gommes = self.gommes.iter().map(|g| (trace_gomme(&g.points), g.largeur)).collect();
+        let gommes = self
+            .gommes
+            .iter()
+            .map(|g| (trace_gomme(&g.points), g.largeur))
+            .collect();
         Some(Encre { traces: t, gommes })
     }
 }
@@ -619,7 +743,14 @@ fn dans_ellipse(r: &Rect, p: Pt) -> f32 {
 
 impl Document {
     pub fn new(l: u32, h: u32) -> Document {
-        Document { l, h, objets: Vec::new(), recadrage: None, fond: None, suivant: 1 }
+        Document {
+            l,
+            h,
+            objets: Vec::new(),
+            recadrage: None,
+            fond: None,
+            suivant: 1,
+        }
     }
     pub fn vierge(&self) -> bool {
         self.objets.is_empty() && self.recadrage.is_none() && self.fond.is_none()
@@ -629,10 +760,15 @@ impl Document {
     }
     /// Ce qui reste de l'image après recadrage.
     pub fn cadre(&self) -> RectPx {
-        self.recadrage.map(|r| r.inter(&self.tout())).filter(|r| !r.vide()).unwrap_or(self.tout())
+        self.recadrage
+            .map(|r| r.inter(&self.tout()))
+            .filter(|r| !r.vide())
+            .unwrap_or(self.tout())
     }
     pub fn marge(&self) -> f32 {
-        self.fond.map(|f| MARGES_FOND[f.marge.min(2) as usize]).unwrap_or(0.0)
+        self.fond
+            .map(|f| MARGES_FOND[f.marge.min(2) as usize])
+            .unwrap_or(0.0)
     }
     /// L'image rendue : le cadre, élargi de la marge du fond.
     pub fn sortie(&self) -> Rect {
@@ -682,8 +818,13 @@ impl Document {
     }
     /// Le chiffre affiché : son rang parmi les numéros, sans trou après une suppression.
     pub fn numero(&self, id: u32) -> usize {
-        let Some(moi) = self.ordres().find(|x| x.0 == id) else { return 1 };
-        1 + self.ordres().filter(|x| x.1 < moi.1 || (x.1 == moi.1 && x.0 < moi.0)).count()
+        let Some(moi) = self.ordres().find(|x| x.0 == id) else {
+            return 1;
+        };
+        1 + self
+            .ordres()
+            .filter(|x| x.1 < moi.1 || (x.1 == moi.1 && x.0 < moi.0))
+            .count()
     }
 
     /// L'objet du dessus sous un point : annotations, puis projecteurs, puis masques.
@@ -693,7 +834,12 @@ impl Document {
             Corps::Projecteur { .. } => 1,
             _ => 0,
         };
-        (0..3).find_map(|r| self.objets.iter().rev().find(|o| rang(o) == r && o.touche(p, tol)))
+        (0..3).find_map(|r| {
+            self.objets
+                .iter()
+                .rev()
+                .find(|o| rang(o) == r && o.touche(p, tol))
+        })
     }
 }
 
@@ -710,7 +856,12 @@ pub struct Historique {
 
 impl Historique {
     pub fn new(doc: Document) -> Historique {
-        Historique { doc, passe: Vec::new(), futur: Vec::new(), geste: None }
+        Historique {
+            doc,
+            passe: Vec::new(),
+            futur: Vec::new(),
+            geste: None,
+        }
     }
     fn garde(&mut self, avant: Document) {
         if avant == self.doc {
@@ -753,13 +904,17 @@ impl Historique {
     }
     pub fn annule(&mut self) -> bool {
         self.finit();
-        let Some(a) = self.passe.pop() else { return false };
+        let Some(a) = self.passe.pop() else {
+            return false;
+        };
         self.futur.push(std::mem::replace(&mut self.doc, a));
         true
     }
     pub fn retablit(&mut self) -> bool {
         self.finit();
-        let Some(a) = self.futur.pop() else { return false };
+        let Some(a) = self.futur.pop() else {
+            return false;
+        };
         self.passe.push(std::mem::replace(&mut self.doc, a));
         true
     }
@@ -811,8 +966,16 @@ impl Document {
     pub fn lire(v: &Value, l: u32, h: u32) -> Document {
         let mut d = Document::new(l, h);
         let mut reste = POINTS_TOTAL;
-        for o in v["objets"].as_array().into_iter().flatten().take(OBJETS_MAX) {
-            if let Some(o) = o.as_object().and_then(|m| Objet::lire(m, l.max(h) as f32, &mut reste)) {
+        for o in v["objets"]
+            .as_array()
+            .into_iter()
+            .flatten()
+            .take(OBJETS_MAX)
+        {
+            if let Some(o) = o
+                .as_object()
+                .and_then(|m| Objet::lire(m, l.max(h) as f32, &mut reste))
+            {
                 d.suivant = d.suivant.max(o.id.saturating_add(1));
                 if d.objets.iter().all(|x| x.id != o.id) {
                     d.objets.push(Arc::new(o));
@@ -820,17 +983,26 @@ impl Document {
             }
         }
         let r = &v["recadrage"];
-        if let [Some(x), Some(y), Some(a), Some(b)] = ["x", "y", "largeur", "hauteur"].map(|k| r[k].as_f64()) {
+        if let [Some(x), Some(y), Some(a), Some(b)] =
+            ["x", "y", "largeur", "hauteur"].map(|k| r[k].as_f64())
+        {
             d.recadre(rect(x as f32, y as f32, a as f32, b as f32));
         }
         let f = &v["fond"];
         if f["actif"] == true {
             let k = Fond::default();
-            let rang = |c: &str, max: u64, d: u8| f[c].as_f64().map(|v| v.round().clamp(0.0, max as f64) as u8).unwrap_or(d);
+            let rang = |c: &str, max: u64, d: u8| {
+                f[c].as_f64()
+                    .map(|v| v.round().clamp(0.0, max as f64) as u8)
+                    .unwrap_or(d)
+            };
             d.fond = Some(Fond {
                 uni: f["style"] == "uni",
                 degrade: rang("degrade", 5, k.degrade),
-                couleur: f["couleur"].as_str().and_then(Couleur::lire_hex).unwrap_or(k.couleur),
+                couleur: f["couleur"]
+                    .as_str()
+                    .and_then(Couleur::lire_hex)
+                    .unwrap_or(k.couleur),
                 marge: rang("marge", 2, k.marge),
                 arrondi: rang("arrondi", 2, k.arrondi),
                 ombre: f["ombre"].as_bool().unwrap_or(k.ombre),
@@ -853,7 +1025,9 @@ impl Objet {
             p("x2", n(b.x));
             p("y2", n(b.y));
         };
-        let coins = |p: &mut dyn FnMut(&str, Value), r: &Rect| bouts(p, r.origine(), pt(r.droite(), r.bas()));
+        let coins = |p: &mut dyn FnMut(&str, Value), r: &Rect| {
+            bouts(p, r.origine(), pt(r.droite(), r.bas()))
+        };
         let (mut encre, mut opacite) = (true, true);
         match &self.corps {
             Corps::Fleche { a, b, c, double } => {
@@ -889,7 +1063,14 @@ impl Objet {
                 p("points", points(l));
                 opacite = false;
             }
-            Corps::Texte { en, texte, taille, gras, style, .. } => {
+            Corps::Texte {
+                en,
+                texte,
+                taille,
+                gras,
+                style,
+                ..
+            } => {
                 p("type", json!("texte"));
                 p("x", n(en.x));
                 p("y", n(en.y));
@@ -912,7 +1093,12 @@ impl Objet {
                 p("ordre", json!(ordre));
                 encre = false;
             }
-            Corps::Masque { r, cache, force, graine } => {
+            Corps::Masque {
+                r,
+                cache,
+                force,
+                graine,
+            } => {
                 p("type", json!("masque"));
                 coins(&mut p, r);
                 let s = match cache {
@@ -940,7 +1126,11 @@ impl Objet {
             p("opacite", n(self.opacite));
         }
         if !self.gommes.is_empty() {
-            let g: Vec<_> = self.gommes.iter().map(|g| json!({"largeur": n(g.largeur), "points": points(&g.points)})).collect();
+            let g: Vec<_> = self
+                .gommes
+                .iter()
+                .map(|g| json!({"largeur": n(g.largeur), "points": points(&g.points)}))
+                .collect();
             p("gommes", json!(g));
         }
         Value::Object(m)
@@ -948,10 +1138,20 @@ impl Objet {
 
     fn lire(m: &Map<String, Value>, cote: f32, reste: &mut usize) -> Option<Objet> {
         let loin = cote * 4.0 + 1000.0;
-        let nombre = |k: &str| m.get(k).and_then(Value::as_f64).filter(|v| v.is_finite()).map(|v| (v as f32).clamp(-loin, loin));
+        let nombre = |k: &str| {
+            m.get(k)
+                .and_then(Value::as_f64)
+                .filter(|v| v.is_finite())
+                .map(|v| (v as f32).clamp(-loin, loin))
+        };
         let oui = |k: &str| m.get(k).and_then(Value::as_bool).unwrap_or(false);
         let texte = |k: &str| m.get(k).and_then(Value::as_str).unwrap_or("");
-        let rang = |k: &str| m.get(k).and_then(Value::as_f64).map(|v| v.round().clamp(0.0, 2.0) as u8).unwrap_or(1);
+        let rang = |k: &str| {
+            m.get(k)
+                .and_then(Value::as_f64)
+                .map(|v| v.round().clamp(0.0, 2.0) as u8)
+                .unwrap_or(1)
+        };
         let en = |x: &str, y: &str| Some(pt(nombre(x)?, nombre(y)?));
         let mut suite = |v: Option<&Value>| -> Option<Vec<Pt>> {
             let l: Vec<Pt> = v?
@@ -959,7 +1159,12 @@ impl Objet {
                 .iter()
                 .take(POINTS_MAX.min(*reste))
                 .filter_map(|q| {
-                    let c = |i: usize| q.get(i)?.as_f64().filter(|v| v.is_finite()).map(|v| (v as f32).clamp(-loin, loin));
+                    let c = |i: usize| {
+                        q.get(i)?
+                            .as_f64()
+                            .filter(|v| v.is_finite())
+                            .map(|v| (v as f32).clamp(-loin, loin))
+                    };
                     Some(pt(c(0)?, c(1)?))
                 })
                 .collect();
@@ -967,16 +1172,30 @@ impl Objet {
             (!l.is_empty()).then_some(l)
         };
         let bouts = || Some((en("x1", "y1")?, en("x2", "y2")?));
-        let coins = || bouts().map(|(a, b)| Rect::de_points(a, b)).filter(|r| r.l > 0.0 && r.h > 0.0);
+        let coins = || {
+            bouts()
+                .map(|(a, b)| Rect::de_points(a, b))
+                .filter(|r| r.l > 0.0 && r.h > 0.0)
+        };
         let corps = match texte("type") {
             "fleche" => {
                 let (a, b) = bouts()?;
-                Corps::Fleche { a, b, c: en("cx", "cy"), double: oui("double") }
+                Corps::Fleche {
+                    a,
+                    b,
+                    c: en("cx", "cy"),
+                    double: oui("double"),
+                }
             }
-            "rectangle" => {
-                Corps::Rectangle { r: coins()?, plein: oui("plein"), arrondi: nombre("arrondi").unwrap_or(0.0).clamp(0.0, 400.0) }
-            }
-            "ellipse" => Corps::Ellipse { r: coins()?, plein: oui("plein") },
+            "rectangle" => Corps::Rectangle {
+                r: coins()?,
+                plein: oui("plein"),
+                arrondi: nombre("arrondi").unwrap_or(0.0).clamp(0.0, 400.0),
+            },
+            "ellipse" => Corps::Ellipse {
+                r: coins()?,
+                plein: oui("plein"),
+            },
             "ligne" => {
                 let (a, b) = bouts()?;
                 Corps::Ligne { a, b }
@@ -985,7 +1204,12 @@ impl Objet {
             "surligneur" => Corps::Surligneur(suite(m.get("points"))?),
             "texte" => Corps::Texte {
                 en: en("x", "y")?,
-                texte: Some(texte("texte")).filter(|t| !t.trim().is_empty())?.chars().filter(|c| *c == '\n' || !c.is_control()).take(TEXTE_MAX).collect(),
+                texte: Some(texte("texte"))
+                    .filter(|t| !t.trim().is_empty())?
+                    .chars()
+                    .filter(|c| *c == '\n' || !c.is_control())
+                    .take(TEXTE_MAX)
+                    .collect(),
                 taille: nombre("taille").unwrap_or(28.0).clamp(8.0, 400.0),
                 gras: oui("gras"),
                 style: match texte("style") {
@@ -998,7 +1222,11 @@ impl Objet {
             "numero" => Corps::Numero {
                 c: en("x", "y")?,
                 rayon: nombre("rayon").unwrap_or(16.0).clamp(4.0, 400.0),
-                ordre: m.get("ordre").and_then(Value::as_f64).filter(|v| v.is_finite()).unwrap_or(1.0),
+                ordre: m
+                    .get("ordre")
+                    .and_then(Value::as_f64)
+                    .filter(|v| v.is_finite())
+                    .unwrap_or(1.0),
             },
             "masque" => Corps::Masque {
                 r: coins()?,
@@ -1010,11 +1238,20 @@ impl Objet {
                 force: rang("intensite"),
                 graine: m.get("graine").and_then(Value::as_u64).unwrap_or(1) as u32,
             },
-            "projecteur" => Corps::Projecteur { r: coins()?, ovale: texte("forme") == "ovale" },
+            "projecteur" => Corps::Projecteur {
+                r: coins()?,
+                ovale: texte("forme") == "ovale",
+            },
             _ => return None,
         };
-        let id = m.get("id").and_then(Value::as_u64).filter(|i| (1..u32::MAX as u64).contains(i))? as u32;
-        let opacite = nombre("opacite").map(|v| if v > 1.0 { v / 100.0 } else { v }).unwrap_or(1.0).clamp(0.0, 1.0);
+        let id = m
+            .get("id")
+            .and_then(Value::as_u64)
+            .filter(|i| (1..u32::MAX as u64).contains(i))? as u32;
+        let opacite = nombre("opacite")
+            .map(|v| if v > 1.0 { v / 100.0 } else { v })
+            .unwrap_or(1.0)
+            .clamp(0.0, 1.0);
         let mut o = Objet {
             id,
             corps,
@@ -1024,8 +1261,17 @@ impl Objet {
             gommes: Vec::new(),
         };
         if o.est_encre() {
-            for g in m.get("gommes").and_then(Value::as_array).into_iter().flatten().take(GOMMES_MAX) {
-                let largeur = g["largeur"].as_f64().filter(|v| v.is_finite() && *v > 0.0).map(|v| (v as f32).min(1000.0));
+            for g in m
+                .get("gommes")
+                .and_then(Value::as_array)
+                .into_iter()
+                .flatten()
+                .take(GOMMES_MAX)
+            {
+                let largeur = g["largeur"]
+                    .as_f64()
+                    .filter(|v| v.is_finite() && *v > 0.0)
+                    .map(|v| (v as f32).min(1000.0));
                 if let (Some(largeur), Some(points)) = (largeur, suite(g.get("points"))) {
                     o.gommes.push(Passage { largeur, points });
                 }
@@ -1040,7 +1286,17 @@ mod tests {
     use super::*;
 
     fn fleche(a: Pt, b: Pt) -> Objet {
-        Objet::new(Corps::Fleche { a, b, c: None, double: false }, hex(0xE5484D), 1, 1.0)
+        Objet::new(
+            Corps::Fleche {
+                a,
+                b,
+                c: None,
+                double: false,
+            },
+            hex(0xE5484D),
+            1,
+            1.0,
+        )
     }
 
     #[test]
@@ -1048,25 +1304,60 @@ mod tests {
         let mut d = Document::new(800, 600);
         d.ajoute(fleche(pt(10.0, 20.0), pt(300.0, 200.0)));
         let mut c = fleche(pt(10.0, 20.0), pt(300.0, 200.0));
-        c.corps = Corps::Fleche { a: pt(1.0, 2.0), b: pt(90.0, 80.0), c: Some(pt(50.0, 0.0)), double: true };
-        c.gommes.push(Passage { largeur: 10.0, points: vec![pt(4.0, 5.0), pt(9.5, 5.25)] });
+        c.corps = Corps::Fleche {
+            a: pt(1.0, 2.0),
+            b: pt(90.0, 80.0),
+            c: Some(pt(50.0, 0.0)),
+            double: true,
+        };
+        c.gommes.push(Passage {
+            largeur: 10.0,
+            points: vec![pt(4.0, 5.0), pt(9.5, 5.25)],
+        });
         d.ajoute(c);
         let r = rect(40.0, 50.0, 200.0, 100.0);
         for k in [
-            Corps::Rectangle { r, plein: true, arrondi: 6.0 },
+            Corps::Rectangle {
+                r,
+                plein: true,
+                arrondi: 6.0,
+            },
             Corps::Ellipse { r, plein: false },
-            Corps::Ligne { a: pt(0.0, 0.0), b: pt(5.0, 9.0) },
+            Corps::Ligne {
+                a: pt(0.0, 0.0),
+                b: pt(5.0, 9.0),
+            },
             Corps::Stylo(vec![pt(1.0, 1.0), pt(2.0, 3.5)]),
             Corps::Surligneur(vec![pt(1.0, 1.0), pt(2.0, 3.5)]),
-            Corps::Texte { en: pt(3.0, 4.0), texte: "Été\nà deux".into(), taille: 28.0, gras: true, style: StyleTexte::Etiquette, boite: (0.0, 0.0) },
-            Corps::Numero { c: pt(50.0, 50.0), rayon: 16.0, ordre: 1.0 },
-            Corps::Masque { r, cache: Cache::Flou, force: 2, graine: 77 },
+            Corps::Texte {
+                en: pt(3.0, 4.0),
+                texte: "Été\nà deux".into(),
+                taille: 28.0,
+                gras: true,
+                style: StyleTexte::Etiquette,
+                boite: (0.0, 0.0),
+            },
+            Corps::Numero {
+                c: pt(50.0, 50.0),
+                rayon: 16.0,
+                ordre: 1.0,
+            },
+            Corps::Masque {
+                r,
+                cache: Cache::Flou,
+                force: 2,
+                graine: 77,
+            },
             Corps::Projecteur { r, ovale: true },
         ] {
             d.ajoute(Objet::new(k, hex(0x0090FF), 2, 0.5));
         }
         d.recadre(rect(10.0, 10.0, 500.0, 400.0));
-        d.fond = Some(Fond { uni: true, marge: 2, ..Fond::default() });
+        d.fond = Some(Fond {
+            uni: true,
+            marge: 2,
+            ..Fond::default()
+        });
         let v = d.json();
         let e = Document::lire(&serde_json::from_str(&v.to_string()).unwrap(), 800, 600);
         assert_eq!(e.json(), v);
@@ -1100,7 +1391,10 @@ mod tests {
         }
         h.finit();
         assert!(h.annule());
-        assert_eq!(h.doc.objet(a).unwrap().cadre().x, fleche(pt(0.0, 0.0), pt(50.0, 50.0)).cadre().x);
+        assert_eq!(
+            h.doc.objet(a).unwrap().cadre().x,
+            fleche(pt(0.0, 0.0), pt(50.0, 50.0)).cadre().x
+        );
         assert!(h.annule() && !h.annule() && h.doc.vierge());
         assert!(h.retablit() && h.retablit() && !h.retablit());
         h.fait(|_| ());
@@ -1110,7 +1404,18 @@ mod tests {
     #[test]
     fn les_numeros_se_suivent() {
         let mut d = Document::new(100, 100);
-        let num = || Objet::new(Corps::Numero { c: pt(9.0, 9.0), rayon: 16.0, ordre: 0.0 }, hex(0), 1, 1.0);
+        let num = || {
+            Objet::new(
+                Corps::Numero {
+                    c: pt(9.0, 9.0),
+                    rayon: 16.0,
+                    ordre: 0.0,
+                },
+                hex(0),
+                1,
+                1.0,
+            )
+        };
         let i: Vec<u32> = (0..3).map(|_| d.ajoute(num())).collect();
         d.retire(i[1]);
         assert_eq!((d.numero(i[0]), d.numero(i[2])), (1, 2));
@@ -1120,12 +1425,26 @@ mod tests {
 
     #[test]
     fn la_gomme_entame_puis_efface() {
-        let mut o = Objet::new(Corps::Ligne { a: pt(0.0, 0.0), b: pt(100.0, 0.0) }, hex(0), 1, 1.0);
+        let mut o = Objet::new(
+            Corps::Ligne {
+                a: pt(0.0, 0.0),
+                b: pt(100.0, 0.0),
+            },
+            hex(0),
+            1,
+            1.0,
+        );
         assert!(o.gomme_touche(pt(50.0, -20.0), pt(50.0, 20.0), 8.0));
         assert!(!o.gomme_touche(pt(50.0, 30.0), pt(90.0, 30.0), 8.0));
-        o.gommes.push(Passage { largeur: 16.0, points: vec![pt(50.0, -20.0), pt(50.0, 20.0)] });
+        o.gommes.push(Passage {
+            largeur: 16.0,
+            points: vec![pt(50.0, -20.0), pt(50.0, 20.0)],
+        });
         assert!(!o.effacee() && o.touche(pt(10.0, 0.0), 2.0) && !o.touche(pt(50.0, 0.0), 2.0));
-        o.gommes.push(Passage { largeur: 16.0, points: vec![pt(-10.0, 0.0), pt(110.0, 0.0)] });
+        o.gommes.push(Passage {
+            largeur: 16.0,
+            points: vec![pt(-10.0, 0.0), pt(110.0, 0.0)],
+        });
         assert!(o.effacee());
     }
 
@@ -1137,7 +1456,16 @@ mod tests {
         assert!(matches!(o.corps, Corps::Fleche { c: Some(c), .. } if (c.y - 60.0).abs() < 0.1));
         o.tire(&o.clone(), Poignee::Courbe, pt(50.0, 2.0), 1.0, false);
         assert!(matches!(o.corps, Corps::Fleche { c: None, .. }));
-        let q = Objet::new(Corps::Rectangle { r: rect(10.0, 10.0, 50.0, 40.0), plein: false, arrondi: 6.0 }, hex(0), 1, 1.0);
+        let q = Objet::new(
+            Corps::Rectangle {
+                r: rect(10.0, 10.0, 50.0, 40.0),
+                plein: false,
+                arrondi: 6.0,
+            },
+            hex(0),
+            1,
+            1.0,
+        );
         let mut o = q.clone();
         o.tire(&q, Poignee::Coin(2), pt(110.0, 90.0), 1.0, false);
         assert_eq!(o.cadre(), rect(10.0, 10.0, 100.0, 80.0));

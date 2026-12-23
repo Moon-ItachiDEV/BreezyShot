@@ -33,7 +33,10 @@ impl Ecran {
         t.echelle(1.0 / self.k)
     }
     pub fn vers_logique(&self, x: i32, y: i32) -> Pt {
-        pt((x - self.r.x) as f32 / self.k, (y - self.r.y) as f32 / self.k)
+        pt(
+            (x - self.r.x) as f32 / self.k,
+            (y - self.r.y) as f32 / self.k,
+        )
     }
 }
 
@@ -50,8 +53,13 @@ pub enum Fen {
     Reglages,
     Installateur,
     Epingle(u32),
+    /// Contour d'une zone filmée ou défilée.
+    Contour,
     Film,
     Defilante,
+    Mot,
+    /// Le logo qui rejoint la zone de notification après l'installation.
+    Envol,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -121,6 +129,8 @@ pub enum Msg {
     Editeur(Sortie),
     // Historique
     Garde(String, Geste),
+    /// La carte de cette capture se voit : il lui faut son aperçu.
+    Apercu(String),
     ToutEffacer,
     // Réglages
     Regle(Reglage),
@@ -129,8 +139,10 @@ pub enum Msg {
     Essaye,
     // Épingles
     Epingle(Geste),
-    Bouge(f32, f32),
-    Taille(f32, f32, Pt),
+    /// La capture épinglée suit le pointeur ; vrai quand il vient de la prendre.
+    Bouge(bool),
+    /// Sa taille ou sa place a changé : la fenêtre doit suivre.
+    Taille,
 }
 
 /// Ce que propose le bouton d'un bandeau.
@@ -223,13 +235,35 @@ pub struct Source {
 
 impl Source {
     pub fn de(image: Image) -> Source {
-        Source { l: image.l, h: image.h, image: Some(image), png: Arc::default() }
+        Source {
+            l: image.l,
+            h: image.h,
+            image: Some(image),
+            png: Arc::default(),
+        }
+    }
+    /// D'un PNG déjà écrit : les pixels ne se lisent que si quelqu'un les demande.
+    pub fn de_png(o: Vec<u8>) -> Option<Source> {
+        let (l, h) = formats::taille_png(&o)?;
+        Some(Source {
+            l,
+            h,
+            image: None,
+            png: Arc::new(OnceLock::from(o)),
+        })
     }
     pub fn png(&self) -> &[u8] {
-        self.png.get_or_init(|| self.image.as_ref().map(|i| formats::png(i, true)).unwrap_or_default())
+        self.png.get_or_init(|| {
+            self.image
+                .as_ref()
+                .map(|i| formats::png(i, true))
+                .unwrap_or_default()
+        })
     }
     pub fn pixels(&self) -> Option<Image> {
-        self.image.clone().or_else(|| formats::lire_png(self.png()).map(|p| p.partage()))
+        self.image
+            .clone()
+            .or_else(|| formats::lire_png(self.png()).map(|p| p.partage()))
     }
     /// Les pixels, s'ils sont encore là.
     pub fn prets(&self) -> Option<&Image> {
@@ -252,7 +286,9 @@ pub enum Contenu {
 /// Où va l'image rendue par l'éditeur.
 #[derive(Clone, Debug, PartialEq)]
 pub enum Export {
-    Copier { ferme: bool },
+    Copier {
+        ferme: bool,
+    },
     Enregistrer,
     /// Chemin choisi dans « Enregistrer sous… ».
     Sous(PathBuf),
@@ -268,7 +304,9 @@ pub enum Pour {
     Carte(u32),
     Couleur(crate::couleur::Couleur),
     Texte(&'static str),
-    Editeur { ferme: bool },
+    Editeur {
+        ferme: bool,
+    },
     EditeurTexte,
     Garde,
     Epingle(u32),
@@ -298,7 +336,11 @@ pub enum Ev {
     Action(Action),
     Ouvre(PathBuf),
     /// Clic sur l'icône de la zone de notification, et où.
-    Icone { x: i32, y: i32, droit: bool },
+    Icone {
+        x: i32,
+        y: i32,
+        droit: bool,
+    },
     Ecrans(Vec<Ecran>),
     Systeme(Systeme),
     Gele(u32, Gele),
@@ -313,6 +355,8 @@ pub enum Ev {
     /// Échap, capté partout pendant un décompte ou un enregistrement.
     Echap,
     Copie(Pour, Result<(), String>),
+    /// Une capture relue, prête à partir vers le presse-papiers.
+    ACopier(Pour, Source),
     Range(u32, Rangement),
     Enregistre(Pour, Result<PathBuf, String>),
     Relue(Relue, Option<Image>),
@@ -325,9 +369,18 @@ pub enum Ev {
     Lu(u32, Result<Lecture, String>),
     /// Résultat de l'enregistrement des raccourcis : ceux que Windows a refusés.
     Raccourcis(Vec<Action>),
-    ImprEcran(bool),
+    /// La touche Impr. écran, quand elle est à nous.
+    ToucheImpr,
+    /// À qui est la touche, et ce qui était demandé.
+    ImprEcran {
+        a_nous: bool,
+        voulu: Option<bool>,
+    },
     WinMajS(bool),
-    Demarrage(bool),
+    Demarrage {
+        oui: bool,
+        voulu: Option<bool>,
+    },
     /// Combinaison tapée pendant une saisie dans les Réglages.
     Saisie(Frappe),
     Historique(Vec<crate::modele::fichiers::Recent>),
@@ -420,7 +473,12 @@ pub enum Effet {
     Agrandit(Fen),
     /// Opacité d'une fenêtre entière.
     Voit(Fen, f32),
-    Gele { jeton: u32, seul: Option<u8>, pointeur: bool, icones: bool },
+    Gele {
+        jeton: u32,
+        seul: Option<u8>,
+        pointeur: bool,
+        icones: bool,
+    },
     /// Demande le bureau flouté derrière une fenêtre.
     Fond(Fen),
     /// Échap est à nous, où que soit le clavier.
@@ -431,8 +489,15 @@ pub enum Effet {
     Copie(Pour, Contenu),
     Fil(Travail),
     Glisse(Pour, Vec<PathBuf>, Option<Image>),
-    ChoisitDossier { film: bool, depart: PathBuf },
-    EnregistreSous { dossier: PathBuf, nom: String, format: FormatImage },
+    ChoisitDossier {
+        film: bool,
+        depart: PathBuf,
+    },
+    EnregistreSous {
+        dossier: PathBuf,
+        nom: String,
+        format: FormatImage,
+    },
     /// Peint ces commandes dans une image de cette taille.
     Rendu(Export, Vec<Cmd>, u32, u32),
     Ouvrir(String),
@@ -441,14 +506,20 @@ pub enum Effet {
     Raccourcis(Vec<(Action, Combi)>),
     /// Les touches vont à l'app brutes, avant Windows.
     Saisie(bool),
-    ImprEcran(Option<Action>),
+    /// Relit ce que Windows peut avoir changé sans nous : Impr. écran, le démarrage.
+    Constate,
+    ImprEcran(bool),
     WinMajS(Option<Action>),
     Demarrage(bool),
     Film(OrdreFilm),
     Defile(OrdreDefile),
-    Installe,
-    /// Lance l'app installée puis ferme l'installateur.
-    Lance { capture: bool },
+    Installe {
+        retire: bool,
+    },
+    /// Lance l'app installée.
+    Lance {
+        capture: bool,
+    },
     Quitte,
 }
 
@@ -465,7 +536,10 @@ pub enum OrdreFilm {
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub enum OrdreDefile {
     /// Zone du bureau, et la fenêtre à faire défiler si elle a été cliquée.
-    Part { zone: RectPx, hwnd: Option<isize> },
+    Part {
+        zone: RectPx,
+        hwnd: Option<isize>,
+    },
     Termine,
     Jette,
 }

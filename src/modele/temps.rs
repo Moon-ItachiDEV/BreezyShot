@@ -1,6 +1,11 @@
 //! Dates sans bibliothèque : le calendrier grégorien et l'heure du système.
 
+use std::sync::OnceLock;
 use std::time::{SystemTime, UNIX_EPOCH};
+
+/// Du temps universel à l'heure d'ici, été et hiver compris. Le système la donne au
+/// lancement ; sans elle, l'heure d'ici est l'heure universelle.
+pub static ICI: OnceLock<fn(i64) -> i64> = OnceLock::new();
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Default)]
 pub struct Date {
@@ -15,7 +20,10 @@ pub struct Date {
 
 /// Millisecondes depuis 1970, temps universel.
 pub fn maintenant() -> i64 {
-    SystemTime::now().duration_since(UNIX_EPOCH).map(|d| d.as_millis() as i64).unwrap_or(0)
+    SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .map(|d| d.as_millis() as i64)
+        .unwrap_or(0)
 }
 
 impl Date {
@@ -32,7 +40,33 @@ impl Date {
         let jour = (jour_an - (153 * m + 2) / 5 + 1) as u32;
         let mois = if m < 10 { m + 3 } else { m - 9 } as u32;
         let an = (a + ere * 400) as i32 + i32::from(mois <= 2);
-        Date { an, mois, jour, h: r / 3_600_000, mi: r / 60_000 % 60, s: r / 1000 % 60, ms: r % 1000 }
+        Date {
+            an,
+            mois,
+            jour,
+            h: r / 3_600_000,
+            mi: r / 60_000 % 60,
+            s: r / 1000 % 60,
+            ms: r % 1000,
+        }
+    }
+
+    /// La même, à l'heure d'ici.
+    pub fn ici(ms: i64) -> Date {
+        Date::de_ms(ICI.get().map(|f| f(ms)).unwrap_or(ms))
+    }
+
+    /// Jours écoulés depuis 1970.
+    fn rang(&self) -> i64 {
+        Date {
+            h: 0,
+            mi: 0,
+            s: 0,
+            ms: 0,
+            ..*self
+        }
+        .en_ms()
+        .div_euclid(86_400_000)
     }
 
     pub fn en_ms(&self) -> i64 {
@@ -64,7 +98,9 @@ impl Date {
         }
         let n = |a: usize, b: usize| -> Option<u32> {
             let t = t.get(a..b)?;
-            t.bytes().all(|c| c.is_ascii_digit()).then(|| t.parse().ok())?
+            t.bytes()
+                .all(|c| c.is_ascii_digit())
+                .then(|| t.parse().ok())?
         };
         let d = Date {
             an: n(0, 4)? as i32,
@@ -105,6 +141,52 @@ pub fn age(ms: i64, maintenant: i64) -> String {
     }
 }
 
+/// « Aujourd'hui », « Hier », « Lundi 21 décembre », « 3 mars 2025 ».
+pub fn jour_dit(ms: i64, maintenant: i64) -> String {
+    const JOURS: [&str; 7] = [
+        "Lundi", "Mardi", "Mercredi", "Jeudi", "Vendredi", "Samedi", "Dimanche",
+    ];
+    const MOIS: [&str; 12] = [
+        "janvier",
+        "février",
+        "mars",
+        "avril",
+        "mai",
+        "juin",
+        "juillet",
+        "août",
+        "septembre",
+        "octobre",
+        "novembre",
+        "décembre",
+    ];
+    let (d, m) = (Date::ici(ms), Date::ici(maintenant));
+    let mois = MOIS[(d.mois as usize - 1).min(11)];
+    let jour = if d.jour == 1 {
+        "1er".to_string()
+    } else {
+        d.jour.to_string()
+    };
+    match m.rang() - d.rang() {
+        ..=0 => "Aujourd'hui".into(),
+        1 => "Hier".into(),
+        _ if d.an == m.an => format!(
+            "{} {jour} {mois}",
+            JOURS[(d.rang() + 3).rem_euclid(7) as usize]
+        ),
+        _ => format!("{jour} {mois} {}", d.an),
+    }
+}
+
+/// « à l'instant », « il y a 3 min », puis l'heure : « 14:32 ».
+pub fn moment(ms: i64, maintenant: i64) -> String {
+    if maintenant - ms < 3_600_000 {
+        return age(ms, maintenant);
+    }
+    let d = Date::ici(ms);
+    format!("{:02}:{:02}", d.h, d.mi)
+}
+
 /// Durée d'un film : `0:07`, `12:30`, `1:02:03`.
 pub fn duree(s: f64) -> String {
     let s = s.max(0.0) as u64;
@@ -121,7 +203,13 @@ mod tests {
 
     #[test]
     fn aller_retour() {
-        for ms in [0, 951_782_400_000, 1_782_172_800_123, 4_102_444_799_999, -86_400_000] {
+        for ms in [
+            0,
+            951_782_400_000,
+            1_782_172_800_123,
+            4_102_444_799_999,
+            -86_400_000,
+        ] {
             assert_eq!(Date::de_ms(ms).en_ms(), ms);
         }
         let d = Date::de_ms(1_798_000_000_000);
@@ -134,8 +222,24 @@ mod tests {
     #[test]
     fn les_ages_se_disent() {
         let t = 1_798_000_000_000;
-        for (d, v) in [(5, "à l'instant"), (200, "il y a 3 min"), (7300, "il y a 2 h"), (90_000, "hier"), (300_000, "il y a 3 j")] {
+        for (d, v) in [
+            (5, "à l'instant"),
+            (200, "il y a 3 min"),
+            (7300, "il y a 2 h"),
+            (90_000, "hier"),
+            (300_000, "il y a 3 j"),
+        ] {
             assert_eq!(age(t - d * 1000, t), v);
+        }
+        for (d, v) in [
+            ("20261223-120000-000", "Aujourd'hui"),
+            ("20261222-235959-000", "Hier"),
+            ("20261221-080000-000", "Lundi 21 décembre"),
+            ("20260301-080000-000", "Dimanche 1er mars"),
+            ("20250303-080000-000", "3 mars 2025"),
+        ] {
+            let m = Date::lire_recent("20261223-140000-000").unwrap().en_ms();
+            assert_eq!(jour_dit(Date::lire_recent(d).unwrap().en_ms(), m), v);
         }
         assert_eq!(duree(67.9), "1:07");
         assert_eq!(duree(3723.0), "1:02:03");

@@ -29,7 +29,12 @@ impl std::fmt::Debug for Pixels {
 
 impl Clone for Pixels {
     fn clone(&self) -> Self {
-        Pixels { l: self.l, h: self.h, o: self.o.clone(), id: nouveau_numero() }
+        Pixels {
+            l: self.l,
+            h: self.h,
+            o: self.o.clone(),
+            id: nouveau_numero(),
+        }
     }
 }
 
@@ -39,7 +44,12 @@ impl Pixels {
     }
     pub fn de_octets(l: u32, h: u32, o: Vec<u8>) -> Pixels {
         debug_assert_eq!(o.len(), l as usize * h as usize * 4);
-        Pixels { l, h, o, id: nouveau_numero() }
+        Pixels {
+            l,
+            h,
+            o,
+            id: nouveau_numero(),
+        }
     }
     pub fn uni(l: u32, h: u32, c: Couleur) -> Pixels {
         let [r, v, b, a] = c.octets();
@@ -187,7 +197,9 @@ impl Pixels {
 
     /// Réduit pour tenir dans `l` × `h`, jamais agrandi.
     pub fn vignette(&self, l: u32, h: u32) -> Pixels {
-        let k = (l as f64 / self.l as f64).min(h as f64 / self.h as f64).min(1.0);
+        let k = (l as f64 / self.l as f64)
+            .min(h as f64 / self.h as f64)
+            .min(1.0);
         self.taille(
             (self.l as f64 * k).round().max(1.0) as u32,
             (self.h as f64 * k).round().max(1.0) as u32,
@@ -252,7 +264,12 @@ impl Pixels {
             c += 1;
         }
         let c = c.max(1) as f32 * 255.0;
-        Couleur { r: t[2] as f32 / c, v: t[1] as f32 / c, b: t[0] as f32 / c, a: 1.0 }
+        Couleur {
+            r: t[2] as f32 / c,
+            v: t[1] as f32 / c,
+            b: t[0] as f32 / c,
+            a: 1.0,
+        }
     }
 
     /// Arrondit des coins, bords adoucis (haut gauche, haut droite, bas droite, bas gauche).
@@ -272,7 +289,11 @@ impl Pixels {
             };
             for j in 0..n {
                 for i in 0..n {
-                    let x = if coin == 0 || coin == 3 { i } else { self.l as i32 - 1 - i };
+                    let x = if coin == 0 || coin == 3 {
+                        i
+                    } else {
+                        self.l as i32 - 1 - i
+                    };
                     let y = if coin < 2 { j } else { self.h as i32 - 1 - j };
                     let d = (x as f32 + 0.5 - cx).hypot(y as f32 + 0.5 - cy);
                     let c = (r - d + 0.5).clamp(0.0, 1.0);
@@ -463,8 +484,9 @@ pub fn masque_ombre(l: usize, h: usize, rayon: f32, sigma: f32, c: Couleur) -> (
     }
     let n = (sigma * 3.0).ceil() as isize;
     if n > 0 && sigma > 0.05 {
-        let mut g: Vec<f32> =
-            (-n..=n).map(|i| (-(i * i) as f32 / (2.0 * sigma * sigma)).exp()).collect();
+        let mut g: Vec<f32> = (-n..=n)
+            .map(|i| (-(i * i) as f32 / (2.0 * sigma * sigma)).exp())
+            .collect();
         let s: f32 = g.iter().sum();
         g.iter_mut().for_each(|v| *v /= s);
         let mut t = vec![0f32; tl * th];
@@ -532,7 +554,12 @@ mod tests {
             let q = p.taille(l, h);
             assert_eq!((q.l, q.h), (l, h));
             for c in q.o.chunks_exact(4) {
-                assert!((c[0] as i32 - 0xCC).abs() <= 1 && (c[2] as i32 - 0x33).abs() <= 1 && c[3] >= 254, "{c:?}");
+                assert!(
+                    (c[0] as i32 - 0xCC).abs() <= 1
+                        && (c[2] as i32 - 0x33).abs() <= 1
+                        && c[3] >= 254,
+                    "{c:?}"
+                );
             }
         }
         let m = damier(400, 400).taille(100, 100);
@@ -558,7 +585,10 @@ mod tests {
         q.colle(&c, 4, 3);
         assert_eq!(p.o, q.o);
         assert_eq!((c.l, c.h), (20, 10));
-        assert_eq!(p.recadre(rect_px(25, 10, 20, 20)).cadre(), rect_px(0, 0, 6, 7));
+        assert_eq!(
+            p.recadre(rect_px(25, 10, 20, 20)).cadre(),
+            rect_px(0, 0, 6, 7)
+        );
     }
 
     #[test]

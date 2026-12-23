@@ -109,10 +109,20 @@ pub fn affiche(d: &Path) -> String {
             _ => None,
         })
         .collect();
-    let nom = |t: &str| if t == "Pictures" { "Images".to_string() } else { t.to_string() };
+    let nom = |t: &str| {
+        if t == "Pictures" {
+            "Images".to_string()
+        } else {
+            t.to_string()
+        }
+    };
     match p.len() {
         0 => d.to_string_lossy().into_owned(),
-        n => p[n.saturating_sub(2)..].iter().map(|t| nom(t)).collect::<Vec<_>>().join(" › "),
+        n => p[n.saturating_sub(2)..]
+            .iter()
+            .map(|t| nom(t))
+            .collect::<Vec<_>>()
+            .join(" › "),
     }
 }
 
@@ -120,19 +130,38 @@ const RESERVES: [&str; 6] = ["CON", "PRN", "AUX", "NUL", "COM", "LPT"];
 
 /// Nom sans extension, d'après le modèle : « BreezyShot {date} à {heure} ».
 pub fn nom(modele: &str, d: &Date) -> String {
-    let t = modele.replace("{date}", &d.texte_jour()).replace("{heure}", &d.texte_heure());
+    let t = modele
+        .replace("{date}", &d.texte_jour())
+        .replace("{heure}", &d.texte_heure());
     let mut t: String = t
         .chars()
-        .map(|c| if c.is_control() || "<>:\"/\\|?*".contains(c) { '-' } else { c })
+        .map(|c| {
+            if c.is_control() || "<>:\"/\\|?*".contains(c) {
+                '-'
+            } else {
+                c
+            }
+        })
         .take(120)
         .collect();
     while t.len() > 200 {
         t.pop();
     }
     let t = t.trim_start().trim_end_matches([' ', '.']).to_string();
-    let tige = t.split('.').next().unwrap_or("").trim_end().to_ascii_uppercase();
+    let tige = t
+        .split('.')
+        .next()
+        .unwrap_or("")
+        .trim_end()
+        .to_ascii_uppercase();
     let reserve = RESERVES.iter().any(|r| {
-        tige.strip_prefix(r).is_some_and(|q| q.is_empty() || (r.len() == 3 && "CL".contains(&r[..1]) && q.chars().count() == 1 && !q.starts_with(|c: char| c.is_alphabetic())))
+        tige.strip_prefix(r).is_some_and(|q| {
+            q.is_empty()
+                || (r.len() == 3
+                    && "CL".contains(&r[..1])
+                    && q.chars().count() == 1
+                    && !q.starts_with(|c: char| c.is_alphabetic()))
+        })
     });
     if t.is_empty() || reserve {
         format!("BreezyShot {} {}", d.texte_jour(), d.texte_heure())
@@ -157,7 +186,10 @@ fn cle(nom: &str) -> Option<(i64, u32)> {
     let d = Date::lire_recent(t.get(..19)?)?;
     let n = match &t[19..] {
         "" => 1,
-        r => r.strip_prefix('_').filter(|r| r.bytes().all(|c| c.is_ascii_digit())).and_then(|r| r.parse().ok())?,
+        r => r
+            .strip_prefix('_')
+            .filter(|r| r.bytes().all(|c| c.is_ascii_digit()))
+            .and_then(|r| r.parse().ok())?,
     };
     Some((d.en_ms(), n))
 }
@@ -166,8 +198,7 @@ fn cle(nom: &str) -> Option<(i64, u32)> {
 pub fn taille_png(c: &Path) -> Option<(u32, u32)> {
     let mut t = [0u8; 24];
     fs::File::open(c).ok()?.read_exact(&mut t).ok()?;
-    let m = |i: usize| u32::from_be_bytes([t[i], t[i + 1], t[i + 2], t[i + 3]]);
-    (t.starts_with(b"\x89PNG\r\n\x1a\n") && &t[12..16] == b"IHDR" && m(16) > 0 && m(20) > 0).then(|| (m(16), m(20)))
+    super::formats::taille_png(&t)
 }
 
 fn noms(dossier: &Path) -> Vec<(i64, u32, String)> {
@@ -201,7 +232,11 @@ pub fn garde(d: &Dossiers, png: &[u8], gardes: usize) -> Result<PathBuf, String>
     fs::create_dir_all(&dossier).map_err(|e| cause(&e, &dossier))?;
     let mut n = 1;
     let chemin = loop {
-        let c = dossier.join(if n == 1 { format!("{base}.png") } else { format!("{base}_{n}.png") });
+        let c = dossier.join(if n == 1 {
+            format!("{base}.png")
+        } else {
+            format!("{base}_{n}.png")
+        });
         match fs::OpenOptions::new().write(true).create_new(true).open(&c) {
             Ok(mut f) => {
                 if let Err(e) = f.write_all(png) {
@@ -224,7 +259,8 @@ pub fn taille_recents(d: &Dossiers, gardes: usize) {
         efface_recent(d, &nom).ok();
     }
     // Aperçus sans capture.
-    let vus: std::collections::HashSet<String> = noms(&d.recents()).into_iter().map(|x| x.2).collect();
+    let vus: std::collections::HashSet<String> =
+        noms(&d.recents()).into_iter().map(|x| x.2).collect();
     for (_, _, nom) in noms(&d.apercus()) {
         if !vus.contains(&nom) {
             let _ = fs::remove_file(d.apercus().join(nom));
@@ -247,7 +283,12 @@ pub fn efface_recent(d: &Dossiers, nom: &str) -> io::Result<()> {
 pub fn essai(nom: &str) -> Dossiers {
     let d = std::env::temp_dir().join(format!("breezyshot-essai-{nom}-{}", std::process::id()));
     let _ = fs::remove_dir_all(&d);
-    Dossiers { reglages: d.join("reglages"), local: d.join("local"), images: d.join("images"), temp: d.join("temp") }
+    Dossiers {
+        reglages: d.join("reglages"),
+        local: d.join("local"),
+        images: d.join("images"),
+        temp: d.join("temp"),
+    }
 }
 
 #[cfg(test)]
@@ -256,8 +297,19 @@ mod tests {
 
     #[test]
     fn les_noms_sont_acceptes_par_windows() {
-        let d = Date { an: 2026, mois: 12, jour: 23, h: 7, mi: 5, s: 9, ms: 0 };
-        assert_eq!(nom("BreezyShot {date} à {heure}", &d), "BreezyShot 2026-12-23 à 07.05.09");
+        let d = Date {
+            an: 2026,
+            mois: 12,
+            jour: 23,
+            h: 7,
+            mi: 5,
+            s: 9,
+            ms: 0,
+        };
+        assert_eq!(
+            nom("BreezyShot {date} à {heure}", &d),
+            "BreezyShot 2026-12-23 à 07.05.09"
+        );
         assert_eq!(nom("a/b:c*?\"<>|\\ . ", &d), "a-b-c-------");
         let repli = "BreezyShot 2026-12-23 07.05.09";
         for m in ["", " . ", "con", "NUL.txt", "com1", "LPT9.a", "COM²"] {
@@ -275,7 +327,10 @@ mod tests {
         let a = ecrit_libre(&d.images, "x", "png", b"1").unwrap();
         let b = ecrit_libre(&d.images, "x", "png", b"2").unwrap();
         assert_eq!(b.file_name().unwrap(), "x (2).png");
-        assert_eq!((fs::read(a).unwrap(), fs::read(b).unwrap()), (b"1".to_vec(), b"2".to_vec()));
+        assert_eq!(
+            (fs::read(a).unwrap(), fs::read(b).unwrap()),
+            (b"1".to_vec(), b"2".to_vec())
+        );
         remplace(&d.fichier_reglages(), b"a").unwrap();
         remplace(&d.fichier_reglages(), b"b").unwrap();
         assert_eq!(fs::read(d.fichier_reglages()).unwrap(), b"b");
@@ -286,17 +341,30 @@ mod tests {
     #[test]
     fn les_plus_anciennes_partent() {
         let d = essai("recents");
-        let png = crate::modele::formats::png(&crate::pixels::Pixels::uni(4, 3, crate::couleur::BLANC), true);
+        let png = crate::modele::formats::png(
+            &crate::pixels::Pixels::uni(4, 3, crate::couleur::BLANC),
+            true,
+        );
         fs::create_dir_all(d.recents()).unwrap();
-        for n in ["20250101-000000-000.png", "20250101-000000-000_2.png", "20240101-000000-000.png"] {
+        for n in [
+            "20250101-000000-000.png",
+            "20250101-000000-000_2.png",
+            "20240101-000000-000.png",
+        ] {
             fs::write(d.recents().join(n), &png).unwrap();
         }
         fs::write(d.recents().join("photo de vacances.png"), &png).unwrap();
         garde(&d, &png, 3).unwrap();
         let l = recents(&d);
         assert_eq!(l.len(), 3);
-        assert_eq!((l[1].nom.as_str(), l[1].l, l[1].h), ("20250101-000000-000_2.png", 4, 3));
-        assert!(d.recents().join("photo de vacances.png").exists(), "jamais touché");
+        assert_eq!(
+            (l[1].nom.as_str(), l[1].l, l[1].h),
+            ("20250101-000000-000_2.png", 4, 3)
+        );
+        assert!(
+            d.recents().join("photo de vacances.png").exists(),
+            "jamais touché"
+        );
         assert!(!d.recents().join("20240101-000000-000.png").exists());
         assert!(efface_recent(&d, "../reglages.json").is_err());
         fs::remove_dir_all(d.images.parent().unwrap()).unwrap();
@@ -304,7 +372,10 @@ mod tests {
 
     #[test]
     fn les_dossiers_se_disent_court() {
-        assert_eq!(affiche(Path::new("/c/Users/x/Pictures/BreezyShot")), "Images › BreezyShot");
+        assert_eq!(
+            affiche(Path::new("/c/Users/x/Pictures/BreezyShot")),
+            "Images › BreezyShot"
+        );
         assert_eq!(affiche(Path::new("/d")), "d");
     }
 }

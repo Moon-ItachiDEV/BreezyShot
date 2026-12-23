@@ -34,18 +34,44 @@ pub struct Prise {
     attend_fichier: bool,
 }
 
+impl Prise {
+    pub fn film(chemin: PathBuf, ms: i64) -> Prise {
+        Prise {
+            corps: Corps::Film(chemin),
+            ms,
+            fichier: None,
+            recent: None,
+            glisser: None,
+            attend_copie: false,
+            attend_fichier: false,
+        }
+    }
+}
+
 /// Hauteur de la colonne de vignettes.
 const COLONNE_H: f32 = 880.0;
 
 impl App {
     pub(super) fn pose_vignettes(&self, e: &Ecran) -> Pose {
         let h = COLONNE_H.min(e.travail.h as f32 / e.k);
-        let r = au_coin(e.travail_logique(), self.reglages.coin, vignettes::COLONNE, h, 0.0);
-        Pose { r: e.px(r), k: e.k, genre: Genre::Flottant, titre: "BreezyShot", min: None }
+        let r = au_coin(
+            e.travail_logique(),
+            self.reglages.coin,
+            vignettes::COLONNE,
+            h,
+            0.0,
+        );
+        Pose {
+            r: e.px(r),
+            k: e.k,
+            genre: Genre::Flottant,
+            titre: "BreezyShot",
+            min: None,
+        }
     }
 
     /// L'image est découpée : tout part d'ici.
-    pub(super) fn prise(&mut self, image: Image, e: Ecran, d: Depart) {
+    pub(super) fn prise(&mut self, image: Image, e: Ecran, d: Option<Depart>) {
         let id = self.jeton();
         let t = self.temps;
         if self.reglages.son {
@@ -53,16 +79,27 @@ impl App {
         }
         let reduite = vignettes::reduite(&image, e.k).partage();
         let montre = self.reglages.vignette;
-        let vers = montre.then(|| {
+        let vers = (montre && d.is_some()).then(|| {
             let p = self.pose_vignettes(&e);
             let taille = (p.r.l as f32 / e.k, p.r.h as f32 / e.k);
             let o = e.vers_logique(p.r.x, p.r.y);
             Vignettes::cible(self.reglages.coin, taille, image.l, image.h).decale(o.x, o.y)
         });
         let source = Source::de(image.clone());
-        if let Some(Vue::Voile(o)) = self.vues.get_mut(&d.fen) {
-            o.vole(Envol { image, reduite: reduite.clone(), de: d.de, rayon: d.rayon, vers }, t);
-            self.sales.insert(d.fen);
+        if let Some(d) = &d {
+            if let Some(Vue::Voile(o)) = self.vues.get_mut(&d.fen) {
+                o.vole(
+                    Envol {
+                        image,
+                        reduite: reduite.clone(),
+                        de: d.de,
+                        rayon: d.rayon,
+                        vers,
+                    },
+                    t,
+                );
+                self.sales.insert(d.fen);
+            }
         }
         let ms = self.maintenant();
         self.prises.insert(
@@ -78,13 +115,18 @@ impl App {
             },
         );
         if montre {
-            let mut c = Carte::new(id, reduite, self.reglages.vignette_duree, true);
-            c.attend(true);
-            self.vol = Some((d.fen, id));
+            let mut c = Carte::new(id, reduite, self.reglages.vignette_duree, d.is_some());
+            if let Some(d) = &d {
+                c.attend(true);
+                self.vol = Some((d.fen, id));
+            }
             self.montre_carte(&e, c);
         }
         if self.reglages.copier {
-            self.effets.push(Effet::Copie(Pour::Carte(id), Contenu::Image(source.clone())));
+            self.effets.push(Effet::Copie(
+                Pour::Carte(id),
+                Contenu::Image(source.clone()),
+            ));
         }
         self.range(id, source.clone(), ms);
         if self.reglages.editeur {
@@ -119,7 +161,9 @@ impl App {
 
     pub(super) fn avec_carte(&mut self, id: u32, f: impl FnOnce(&mut Carte, f64)) -> bool {
         let t = self.temps;
-        let Some(Vue::Vignettes(v)) = self.vues.get_mut(&Fen::Vignettes) else { return false };
+        let Some(Vue::Vignettes(v)) = self.vues.get_mut(&Fen::Vignettes) else {
+            return false;
+        };
         let Some(c) = v.carte(id) else { return false };
         f(c, t);
         self.sales.insert(Fen::Vignettes);
@@ -128,17 +172,28 @@ impl App {
 
     /// Historique et dossier d'images, sur un autre fil : le PNG n'est fait qu'une fois.
     fn range(&mut self, id: u32, source: Source, ms: i64) {
-        let gardes = if self.pro() { self.reglages.gardes as usize } else { 0 };
+        let gardes = if self.pro() {
+            self.reglages.gardes as usize
+        } else {
+            0
+        };
         let d = self.dossiers.clone();
-        let fichier = self
-            .reglages
-            .enregistrer
-            .then(|| (self.dossier_images(), self.nom_fichier(ms), self.reglages.format));
+        let fichier = self.reglages.enregistrer.then(|| {
+            (
+                self.dossier_images(),
+                self.nom_fichier(ms),
+                self.reglages.format,
+            )
+        });
         self.effets.push(Effet::Fil(Box::new(move || {
             let png = source.png();
             let recent = (gardes > 0).then(|| {
-                fichiers::garde(&d, png, gardes)
-                    .map(|c| c.file_name().unwrap_or_default().to_string_lossy().into_owned())
+                fichiers::garde(&d, png, gardes).map(|c| {
+                    c.file_name()
+                        .unwrap_or_default()
+                        .to_string_lossy()
+                        .into_owned()
+                })
             });
             let fichier = fichier.map(|(d, nom, f)| ecrit(&source, &d, &nom, f));
             Ev::Range(id, Rangement { recent, fichier })
@@ -194,7 +249,10 @@ impl App {
         }
         match p {
             Pour::Carte(id) => {
-                let auto = self.prises.get_mut(&id).is_some_and(|p| std::mem::take(&mut p.attend_copie));
+                let auto = self
+                    .prises
+                    .get_mut(&id)
+                    .is_some_and(|p| std::mem::take(&mut p.attend_copie));
                 if auto {
                     self.bilan(id);
                 } else {
@@ -203,17 +261,26 @@ impl App {
             }
             Pour::Couleur(c) => {
                 let texte = format!("{} copié", self.couleur_copiee);
-                self.annonce(Annonce { texte, ton: Ton::Succes, couleur: Some(c), suite: None });
+                self.annonce(Annonce {
+                    texte,
+                    ton: Ton::Succes,
+                    couleur: Some(c),
+                    suite: None,
+                });
             }
             Pour::Texte(t) => self.reussite(t),
             Pour::EditeurTexte => self.reussite("Texte copié"),
-            _ => {}
+            Pour::Garde => self.garde_dit(Etat::Copiee),
+            Pour::Epingle(id) => self.epingle_copiee(id),
+            Pour::Rien | Pour::Editeur { .. } => {}
         }
     }
 
     /// Sans vignette, le bandeau dit où est allée la capture ; une seule fois.
     fn bilan(&mut self, id: u32) {
-        let Some(p) = self.prises.get(&id) else { return };
+        let Some(p) = self.prises.get(&id) else {
+            return;
+        };
         if p.attend_copie || p.attend_fichier || self.reglages.vignette || self.reglages.editeur {
             return;
         }
@@ -228,13 +295,17 @@ impl App {
     // ------------------------------------------------------------ gestes d'une vignette
 
     pub(super) fn geste_carte(&mut self, id: u32, g: Geste) {
-        let Some(p) = self.prises.get_mut(&id) else { return };
+        let Some(p) = self.prises.get_mut(&id) else {
+            return;
+        };
         match (g, p.corps.clone()) {
             (Geste::Copier, Corps::Image(s)) => {
-                self.effets.push(Effet::Copie(Pour::Carte(id), Contenu::Image(s)));
+                self.effets
+                    .push(Effet::Copie(Pour::Carte(id), Contenu::Image(s)));
             }
             (Geste::Copier, Corps::Film(c)) => {
-                self.effets.push(Effet::Copie(Pour::Carte(id), Contenu::Fichiers(vec![c])));
+                self.effets
+                    .push(Effet::Copie(Pour::Carte(id), Contenu::Fichiers(vec![c])));
             }
             (Geste::Enregistrer, Corps::Image(s)) => {
                 if p.fichier.as_ref().is_some_and(|f| f.exists()) {
@@ -261,16 +332,23 @@ impl App {
                 self.avec_carte(id, |c, t| c.supprime(t));
             }
             (Geste::Lire, Corps::Film(c)) => {
-                self.effets.push(Effet::Ouvrir(c.to_string_lossy().into_owned()));
+                self.effets
+                    .push(Effet::Ouvrir(c.to_string_lossy().into_owned()));
             }
             (Geste::Glisser, corps) => {
-                let nom = fichiers::nom(&self.reglages.nom, &Date::de_ms(p.ms));
+                let nom = fichiers::nom(&self.reglages.nom, &Date::ici(p.ms));
                 let temp = self.dossiers.temp.clone();
-                let deja = p.fichier.clone().or(p.glisser.clone()).filter(|c| c.exists());
+                let deja = p
+                    .fichier
+                    .clone()
+                    .or(p.glisser.clone())
+                    .filter(|c| c.exists());
                 self.effets.push(Effet::Fil(Box::new(move || {
                     let c = match corps {
                         Corps::Film(c) => Some(c),
-                        Corps::Image(s) => deja.or_else(|| fichiers::ecrit_libre(&temp, &nom, "png", s.png()).ok()),
+                        Corps::Image(s) => {
+                            deja.or_else(|| fichiers::ecrit_libre(&temp, &nom, "png", s.png()).ok())
+                        }
                     };
                     Ev::Pret(Fen::Vignettes, Pour::Carte(id), c)
                 })));
@@ -281,8 +359,14 @@ impl App {
 
     /// Enregistre dans le dossier d'images, au format choisi.
     pub(super) fn enregistre(&mut self, pour: Pour, s: Source, ms: i64) {
-        let (d, nom, f) = (self.dossier_images(), self.nom_fichier(ms), self.reglages.format);
-        self.effets.push(Effet::Fil(Box::new(move || Ev::Enregistre(pour, ecrit(&s, &d, &nom, f)))));
+        let (d, nom, f) = (
+            self.dossier_images(),
+            self.nom_fichier(ms),
+            self.reglages.format,
+        );
+        self.effets.push(Effet::Fil(Box::new(move || {
+            Ev::Enregistre(pour, ecrit(&s, &d, &nom, f))
+        })));
     }
 
     pub(super) fn enregistree(&mut self, pour: Pour, r: Result<PathBuf, String>) {
@@ -302,6 +386,7 @@ impl App {
                     self.reussite("Enregistré");
                 }
             }
+            (Ok(_), Pour::Garde) => self.garde_dit(Etat::Enregistree),
             (Ok(_), _) => self.reussite("Enregistré"),
         }
     }
@@ -337,7 +422,9 @@ impl App {
 
     /// Le délai d'annulation est passé : la capture et ses fichiers partent.
     pub(super) fn carte_supprimee(&mut self, id: u32) {
-        let Some(p) = self.prises.remove(&id) else { return };
+        let Some(p) = self.prises.remove(&id) else {
+            return;
+        };
         if p.attend_fichier || (self.pro() && self.reglages.gardes > 0 && p.recent.is_none()) {
             self.jetees.insert(id);
         }
@@ -364,23 +451,22 @@ impl App {
             Some(Vue::Vignettes(v)) => v.cartes.iter().map(|c| c.id).collect(),
             _ => BTreeSet::new(),
         };
-        self.prises.retain(|id, p| vues.contains(id) || p.attend_copie || p.attend_fichier);
+        self.prises
+            .retain(|id, p| vues.contains(id) || p.attend_copie || p.attend_fichier);
     }
 }
 
 /// Encode au format demandé et écrit sous un nom libre.
-pub fn ecrit(s: &Source, d: &std::path::Path, nom: &str, f: FormatImage) -> Result<PathBuf, String> {
+pub fn ecrit(
+    s: &Source,
+    d: &std::path::Path,
+    nom: &str,
+    f: FormatImage,
+) -> Result<PathBuf, String> {
     if f == FormatImage::Png {
         return fichiers::ecrit_libre(d, nom, "png", s.png());
     }
     let p = s.pixels().ok_or("L'image n'a pas pu être relue.")?;
     let o = crate::modele::formats::encode(&p, f)?;
     fichiers::ecrit_libre(d, nom, f.extension(), &o)
-}
-
-impl App {
-    pub(super) fn epingle(&mut self, _s: Source, _en: Option<(i32, i32)>) -> bool {
-        false
-    }
-    pub(super) fn historique_change(&mut self) {}
 }

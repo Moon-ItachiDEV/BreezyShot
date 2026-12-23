@@ -106,7 +106,12 @@ mod tests {
 
     #[test]
     fn un_ressort_arrive_et_s_arrete() {
-        for r in [Ressort::VIF, Ressort::SOUPLE, Ressort::BRISE, Ressort::TOUCHE] {
+        for r in [
+            Ressort::VIF,
+            Ressort::SOUPLE,
+            Ressort::BRISE,
+            Ressort::TOUCHE,
+        ] {
             let mut c = Canal::pose(0.0);
             let mut n = 0;
             while c.avance(1.0, r, 1.0 / 60.0) {

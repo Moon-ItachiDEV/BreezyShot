@@ -11,16 +11,24 @@ use std::collections::HashMap;
 use windows::core::{w, PCWSTR};
 use windows::Win32::Foundation::*;
 use windows::Win32::Graphics::Dwm::*;
-use windows::Win32::Graphics::Gdi::{CombineRgn, CreateRectRgn, DeleteObject, SetWindowRgn, HBRUSH, RGN_OR};
+use windows::Win32::Graphics::Gdi::{
+    CombineRgn, CreateRectRgn, DeleteObject, SetWindowRgn, HBRUSH, RGN_OR,
+};
 use windows::Win32::System::LibraryLoader::GetModuleHandleW;
+use windows::Win32::UI::Controls::WM_MOUSELEAVE;
 use windows::Win32::UI::HiDpi::AdjustWindowRectExForDpi;
 use windows::Win32::UI::Input::KeyboardAndMouse::*;
-use windows::Win32::UI::Controls::WM_MOUSELEAVE;
 use windows::Win32::UI::WindowsAndMessaging::*;
 
 /// Ce que Windows dit d'une fenêtre.
 pub enum Arrivee {
-    Souris { en: Option<Pt>, appui: bool, relache: bool, double: bool, droit: bool },
+    Souris {
+        en: Option<Pt>,
+        appui: bool,
+        relache: bool,
+        double: bool,
+        droit: bool,
+    },
     Molette(Pt),
     Frappe(Frappe),
     Saisie(String),
@@ -62,7 +70,10 @@ pub fn inscrit() -> Res<()> {
     unsafe {
         let m = GetModuleHandleW(None)?;
         let icone = LoadIconW(Some(m.into()), PCWSTR(1 as *const u16)).unwrap_or_default();
-        for (nom, style) in [(CLASSE, CS_DBLCLKS | CS_HREDRAW | CS_VREDRAW), (CLASSE_AIDE, CS_DBLCLKS)] {
+        for (nom, style) in [
+            (CLASSE, CS_DBLCLKS | CS_HREDRAW | CS_VREDRAW),
+            (CLASSE_AIDE, CS_DBLCLKS),
+        ] {
             let c = WNDCLASSEXW {
                 cbSize: size_of::<WNDCLASSEXW>() as u32,
                 style,
@@ -87,14 +98,24 @@ fn styles(g: Genre) -> (WINDOW_STYLE, WINDOW_EX_STYLE) {
     match g {
         Genre::Voile => (WS_POPUP, base),
         Genre::Popup => (WS_POPUP, base | traverse),
-        Genre::Flottant | Genre::Epingle | Genre::Fantome => (WS_POPUP, base | traverse | WS_EX_NOACTIVATE),
-        Genre::Cadre => (WS_OVERLAPPEDWINDOW, WS_EX_NOREDIRECTIONBITMAP | WS_EX_APPWINDOW),
+        Genre::Flottant | Genre::Epingle | Genre::Fantome => {
+            (WS_POPUP, base | traverse | WS_EX_NOACTIVATE)
+        }
+        Genre::Cadre => (
+            WS_OVERLAPPEDWINDOW,
+            WS_EX_NOREDIRECTIONBITMAP | WS_EX_APPWINDOW,
+        ),
     }
 }
 
 /// Place de la fenêtre entière pour que son contenu occupe `r`.
 fn entiere(r: &RectPx, k: f32, g: Genre) -> RECT {
-    let mut q = RECT { left: r.x, top: r.y, right: r.droite(), bottom: r.bas() };
+    let mut q = RECT {
+        left: r.x,
+        top: r.y,
+        right: r.droite(),
+        bottom: r.bas(),
+    };
     if g == Genre::Cadre {
         let (s, x) = styles(g);
         unsafe {
@@ -132,7 +153,10 @@ impl Fenetre {
                 SetLayeredWindowAttributes(hwnd, COLORREF(0), 255, LWA_ALPHA)?;
                 if pose.genre != Genre::Fantome {
                     let a = CreateWindowExW(
-                        WS_EX_NOREDIRECTIONBITMAP | WS_EX_TOOLWINDOW | WS_EX_TOPMOST | WS_EX_NOACTIVATE,
+                        WS_EX_NOREDIRECTIONBITMAP
+                            | WS_EX_TOOLWINDOW
+                            | WS_EX_TOPMOST
+                            | WS_EX_NOACTIVATE,
                         CLASSE_AIDE,
                         None,
                         WS_POPUP,
@@ -152,7 +176,12 @@ impl Fenetre {
             }
             if pose.genre != Genre::Cadre {
                 let non = BOOL_VRAI;
-                let _ = DwmSetWindowAttribute(hwnd, DWMWA_TRANSITIONS_FORCEDISABLED, (&non as *const i32).cast(), 4);
+                let _ = DwmSetWindowAttribute(
+                    hwnd,
+                    DWMWA_TRANSITIONS_FORCEDISABLED,
+                    (&non as *const i32).cast(),
+                    4,
+                );
                 if pose.genre != Genre::Epingle && !essai() {
                     let _ = SetWindowDisplayAffinity(hwnd, WDA_EXCLUDEFROMCAPTURE);
                     if let Some(a) = aide {
@@ -161,7 +190,15 @@ impl Fenetre {
                 }
             } else {
                 // Recalcule le cadre : la barre de titre est la nôtre.
-                SetWindowPos(hwnd, None, 0, 0, 0, 0, SWP_FRAMECHANGED | SWP_NOMOVE | SWP_NOSIZE | SWP_NOZORDER | SWP_NOACTIVATE)?;
+                SetWindowPos(
+                    hwnd,
+                    None,
+                    0,
+                    0,
+                    0,
+                    0,
+                    SWP_FRAMECHANGED | SWP_NOMOVE | SWP_NOSIZE | SWP_NOZORDER | SWP_NOACTIVATE,
+                )?;
             }
             let surface = Surface::new(g, hwnd, pose.r.l as u32, pose.r.h as u32)?;
             Ok(Fenetre {
@@ -186,9 +223,25 @@ impl Fenetre {
         self.pose = pose;
         unsafe {
             let f = SWP_NOZORDER | SWP_NOACTIVATE;
-            let _ = SetWindowPos(self.hwnd, None, q.left, q.top, q.right - q.left, q.bottom - q.top, f);
+            let _ = SetWindowPos(
+                self.hwnd,
+                None,
+                q.left,
+                q.top,
+                q.right - q.left,
+                q.bottom - q.top,
+                f,
+            );
             if let Some(a) = self.aide {
-                let _ = SetWindowPos(a, None, q.left, q.top, q.right - q.left, q.bottom - q.top, f);
+                let _ = SetWindowPos(
+                    a,
+                    None,
+                    q.left,
+                    q.top,
+                    q.right - q.left,
+                    q.bottom - q.top,
+                    f,
+                );
             }
         }
         self.solides.clear();
@@ -204,7 +257,15 @@ impl Fenetre {
                 let _ = ShowWindow(self.hwnd, SW_SHOWNOACTIVATE);
                 if let Some(a) = self.aide {
                     let _ = ShowWindow(a, SW_SHOWNOACTIVATE);
-                    let _ = SetWindowPos(a, Some(HWND_TOPMOST), 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE);
+                    let _ = SetWindowPos(
+                        a,
+                        Some(HWND_TOPMOST),
+                        0,
+                        0,
+                        0,
+                        0,
+                        SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE,
+                    );
                 }
             }
         }
@@ -235,7 +296,12 @@ impl Fenetre {
 
     pub fn opacite(&self, a: f32) {
         unsafe {
-            let _ = SetLayeredWindowAttributes(self.hwnd, COLORREF(0), (a * 255.0).round() as u8, LWA_ALPHA);
+            let _ = SetLayeredWindowAttributes(
+                self.hwnd,
+                COLORREF(0),
+                (a * 255.0).round() as u8,
+                LWA_ALPHA,
+            );
         }
     }
 
@@ -243,7 +309,11 @@ impl Fenetre {
     pub fn solides(&mut self, r: &[Rect]) {
         let Some(a) = self.aide else { return };
         let k = self.pose.k;
-        let v: Vec<RectPx> = r.iter().map(|r| RectPx::de_rect(&r.echelle(k))).filter(|r| !r.vide()).collect();
+        let v: Vec<RectPx> = r
+            .iter()
+            .map(|r| RectPx::de_rect(&r.echelle(k)))
+            .filter(|r| !r.vide())
+            .collect();
         if v == self.solides {
             return;
         }
@@ -337,9 +407,18 @@ unsafe extern "system" fn procedure(h: HWND, m: u32, w: WPARAM, l: LPARAM) -> LR
     let dit = |a: Arrivee| hote::arrive(f, a);
     let en = || {
         let k = hote::echelle_de(f);
-        pt(((l.0 & 0xFFFF) as i16) as f32 / k, (((l.0 >> 16) & 0xFFFF) as i16) as f32 / k)
+        pt(
+            ((l.0 & 0xFFFF) as i16) as f32 / k,
+            (((l.0 >> 16) & 0xFFFF) as i16) as f32 / k,
+        )
     };
-    let souris = |appui, relache, double, droit| Arrivee::Souris { en: Some(en()), appui, relache, double, droit };
+    let souris = |appui, relache, double, droit| Arrivee::Souris {
+        en: Some(en()),
+        appui,
+        relache,
+        double,
+        droit,
+    };
     match m {
         WM_MOUSEMOVE => {
             let mut t = TRACKMOUSEEVENT {
@@ -355,7 +434,13 @@ unsafe extern "system" fn procedure(h: HWND, m: u32, w: WPARAM, l: LPARAM) -> LR
         }
         WM_MOUSELEAVE => {
             if unsafe { GetCapture() } != h {
-                dit(Arrivee::Souris { en: None, appui: false, relache: false, double: false, droit: false });
+                dit(Arrivee::Souris {
+                    en: None,
+                    appui: false,
+                    relache: false,
+                    double: false,
+                    droit: false,
+                });
             }
         }
         WM_LBUTTONDOWN | WM_LBUTTONDBLCLK => {
@@ -371,7 +456,11 @@ unsafe extern "system" fn procedure(h: HWND, m: u32, w: WPARAM, l: LPARAM) -> LR
         WM_RBUTTONUP => dit(souris(false, false, false, true)),
         WM_MOUSEWHEEL | WM_MOUSEHWHEEL => {
             let d = ((w.0 >> 16) & 0xFFFF) as i16 as f32 / 120.0 * 96.0;
-            dit(Arrivee::Molette(if m == WM_MOUSEWHEEL { pt(0.0, d) } else { pt(-d, 0.0) }));
+            dit(Arrivee::Molette(if m == WM_MOUSEWHEEL {
+                pt(0.0, d)
+            } else {
+                pt(-d, 0.0)
+            }));
         }
         WM_MOUSEACTIVATE if aide => {
             // Le clic ne vole le clavier à personne.
@@ -386,7 +475,11 @@ unsafe extern "system" fn procedure(h: HWND, m: u32, w: WPARAM, l: LPARAM) -> LR
         }
         WM_KEYDOWN | WM_SYSKEYDOWN => {
             let vk = VIRTUAL_KEY(w.0 as u16);
-            let r = Frappe { touche: clavier::touche(vk), mods: clavier::mods(), repete: l.0 & (1 << 30) != 0 };
+            let r = Frappe {
+                touche: clavier::touche(vk),
+                mods: clavier::mods(),
+                repete: l.0 & (1 << 30) != 0,
+            };
             // Alt+F4 et Alt+Espace restent à Windows.
             let systeme = m == WM_SYSKEYDOWN && matches!(vk, VK_F4 | VK_SPACE | VK_MENU);
             if !systeme {
@@ -419,13 +512,24 @@ unsafe extern "system" fn procedure(h: HWND, m: u32, w: WPARAM, l: LPARAM) -> LR
                 let r = crate::geo::rect_px(0, 0, (ml * k) as i32, (mh * k) as i32);
                 let q = entiere(&r, k, Genre::Cadre);
                 let i = unsafe { &mut *(l.0 as *mut MINMAXINFO) };
-                i.ptMinTrackSize = POINT { x: q.right - q.left, y: q.bottom - q.top };
+                i.ptMinTrackSize = POINT {
+                    x: q.right - q.left,
+                    y: q.bottom - q.top,
+                };
             }
         }
         WM_DPICHANGED if est_cadre(h) => {
             let r = unsafe { &*(l.0 as *const RECT) };
             unsafe {
-                let _ = SetWindowPos(h, None, r.left, r.top, r.right - r.left, r.bottom - r.top, SWP_NOZORDER | SWP_NOACTIVATE);
+                let _ = SetWindowPos(
+                    h,
+                    None,
+                    r.left,
+                    r.top,
+                    r.right - r.left,
+                    r.bottom - r.top,
+                    SWP_NOZORDER | SWP_NOACTIVATE,
+                );
             }
             return LRESULT(0);
         }
@@ -468,7 +572,9 @@ fn lettre(c: u16) -> Option<String> {
                 None
             }
             0xDC00..=0xDFFF => String::from_utf16(&[h.take()?, c]).ok(),
-            c => char::from_u32(c as u32).filter(|c| !c.is_control()).map(String::from),
+            c => char::from_u32(c as u32)
+                .filter(|c| !c.is_control())
+                .map(String::from),
         }
     })
 }
@@ -506,8 +612,13 @@ fn touche_cadre(h: HWND, f: Fen, l: LPARAM) -> u32 {
     }
     let r = contenu(h);
     let k = echelle(h);
-    let (x, y) = (((l.0 & 0xFFFF) as i16) as i32 - r.x, (((l.0 >> 16) & 0xFFFF) as i16) as i32 - r.y);
-    if !unsafe { IsZoomed(h) }.as_bool() && unsafe { GetWindowLongW(h, GWL_STYLE) } as u32 & WS_THICKFRAME.0 != 0 {
+    let (x, y) = (
+        ((l.0 & 0xFFFF) as i16) as i32 - r.x,
+        (((l.0 >> 16) & 0xFFFF) as i16) as i32 - r.y,
+    );
+    if !unsafe { IsZoomed(h) }.as_bool()
+        && unsafe { GetWindowLongW(h, GWL_STYLE) } as u32 & WS_THICKFRAME.0 != 0
+    {
         let b = (6.0 * k) as i32;
         if y < b {
             return if x < 2 * b {

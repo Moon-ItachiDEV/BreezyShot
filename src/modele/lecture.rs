@@ -7,7 +7,9 @@ pub fn assemble(l: &[LigneLue]) -> String {
     let mut t = String::new();
     let mut avant: Option<(i32, i32)> = None;
     for ligne in l {
-        let Some((haut, bas)) = bornes(&ligne.mots) else { continue };
+        let Some((haut, bas)) = bornes(&ligne.mots) else {
+            continue;
+        };
         if let Some((_, fin)) = avant {
             t.push('\n');
             if haut - fin > (bas - haut) * 9 / 10 {
@@ -29,7 +31,8 @@ fn bornes(m: &[Mot]) -> Option<(i32, i32)> {
 fn joint(m: &[Mot]) -> String {
     let mut t = String::new();
     for x in m {
-        let colle = t.chars().last().is_some_and(serre) && x.texte.chars().next().is_some_and(serre);
+        let colle =
+            t.chars().last().is_some_and(serre) && x.texte.chars().next().is_some_and(serre);
         if !t.is_empty() && !colle {
             t.push(' ');
         }
@@ -66,7 +69,10 @@ pub fn choisi(l: &[LigneLue], de: usize, a: usize) -> String {
 pub enum Code {
     Lien(String),
     /// Mot de passe d'un réseau, ou son nom s'il est ouvert.
-    Wifi { nom: String, passe: Option<String> },
+    Wifi {
+        nom: String,
+        passe: Option<String>,
+    },
     Texte(String),
 }
 
@@ -83,7 +89,10 @@ pub fn code(t: &str) -> Code {
             }
         }
         if !nom.is_empty() || !passe.is_empty() {
-            return Code::Wifi { nom, passe: (!passe.is_empty() && !ouvert).then_some(passe) };
+            return Code::Wifi {
+                nom,
+                passe: (!passe.is_empty() && !ouvert).then_some(passe),
+            };
         }
     }
     let bas = t.to_ascii_lowercase();
@@ -110,8 +119,14 @@ fn champs(t: &str) -> Vec<(String, String)> {
             ';' => {
                 if dans {
                     let brut = std::mem::take(&mut val);
-                    let nu = brut.strip_prefix('"').and_then(|b| b.strip_suffix('"')).map(str::to_string);
-                    v.push((std::mem::take(&mut cle).to_ascii_uppercase(), nu.unwrap_or(brut)));
+                    let nu = brut
+                        .strip_prefix('"')
+                        .and_then(|b| b.strip_suffix('"'))
+                        .map(str::to_string);
+                    v.push((
+                        std::mem::take(&mut cle).to_ascii_uppercase(),
+                        nu.unwrap_or(brut),
+                    ));
                 }
                 cle.clear();
                 dans = false;
@@ -131,13 +146,24 @@ mod tests {
     use crate::geo::rect_px;
 
     fn ligne(y: i32, t: &str) -> LigneLue {
-        let mots = t.split(' ').enumerate().map(|(i, m)| Mot { texte: m.into(), r: rect_px(i as i32 * 50, y, 40, 20) }).collect();
+        let mots = t
+            .split(' ')
+            .enumerate()
+            .map(|(i, m)| Mot {
+                texte: m.into(),
+                r: rect_px(i as i32 * 50, y, 40, 20),
+            })
+            .collect();
         LigneLue { mots }
     }
 
     #[test]
     fn les_lignes_et_les_paragraphes() {
-        let l = [ligne(0, "Bonjour à tous"), ligne(28, "la suite"), ligne(90, "Un autre")];
+        let l = [
+            ligne(0, "Bonjour à tous"),
+            ligne(28, "la suite"),
+            ligne(90, "Un autre"),
+        ];
         assert_eq!(assemble(&l), "Bonjour à tous\nla suite\n\nUn autre");
         assert_eq!(choisi(&l, 3, 1), "à tous\nla");
         assert_eq!(assemble(&[ligne(0, "日本 語")]), "日本語");
@@ -145,12 +171,30 @@ mod tests {
 
     #[test]
     fn les_codes_qr() {
-        assert_eq!(code("https://exemple.fr/a?b=1"), Code::Lien("https://exemple.fr/a?b=1".into()));
-        assert_eq!(code("javascript:alert(1)"), Code::Texte("javascript:alert(1)".into()));
+        assert_eq!(
+            code("https://exemple.fr/a?b=1"),
+            Code::Lien("https://exemple.fr/a?b=1".into())
+        );
+        assert_eq!(
+            code("javascript:alert(1)"),
+            Code::Texte("javascript:alert(1)".into())
+        );
         assert_eq!(code("https://a b"), Code::Texte("https://a b".into()));
         let w = code(r#"WIFI:T:WPA;S:Mon\;Reseau;P:"a\:b";;"#);
-        assert_eq!(w, Code::Wifi { nom: "Mon;Reseau".into(), passe: Some("a:b".into()) });
-        assert_eq!(code("WIFI:T:nopass;S:Café;;"), Code::Wifi { nom: "Café".into(), passe: None });
+        assert_eq!(
+            w,
+            Code::Wifi {
+                nom: "Mon;Reseau".into(),
+                passe: Some("a:b".into())
+            }
+        );
+        assert_eq!(
+            code("WIFI:T:nopass;S:Café;;"),
+            Code::Wifi {
+                nom: "Café".into(),
+                passe: None
+            }
+        );
         assert_eq!(code("WIFI:rien"), Code::Texte("WIFI:rien".into()));
     }
 }

@@ -30,7 +30,9 @@ impl App {
     pub(super) fn annote(&mut self, s: Source, ms: i64) {
         match s.prets() {
             Some(i) => self.ouvre_editeur(i.clone(), None, ms),
-            None => self.effets.push(Effet::Fil(Box::new(move || Ev::Relue(Relue::Annoter(ms), s.pixels())))),
+            None => self.effets.push(Effet::Fil(Box::new(move || {
+                Ev::Relue(Relue::Annoter(ms), s.pixels())
+            }))),
         }
     }
 
@@ -46,8 +48,12 @@ impl App {
         }
         let e = self.ecran_du_pointeur();
         let (dx, dy) = editeur::AUTOUR;
-        let l = (image.l as f32 / e.k + dx).max(900.0).min(e.travail.l as f32 / e.k * 0.92);
-        let h = (image.h as f32 / e.k + dy).max(580.0).min(e.travail.h as f32 / e.k * 0.92);
+        let l = (image.l as f32 / e.k + dx)
+            .max(900.0)
+            .min(e.travail.l as f32 / e.k * 0.92);
+        let h = (image.h as f32 / e.k + dy)
+            .max(580.0)
+            .min(e.travail.h as f32 / e.k * 0.92);
         let pose = self.pose_cadre("Annoter la capture", (l, h), Some(editeur::MINIMUM));
         let v = Editeur::new(image, doc, ms, self.outils.clone(), self.pro());
         self.ouvre(Fen::Editeur, Vue::Editeur(Box::new(v)), pose);
@@ -93,14 +99,19 @@ impl App {
             Sortie::EnregistrerSous => {
                 v.commence_sortie(Bouton::Enregistrer);
                 let (dossier, nom) = (self.dossier_images(), self.nom_fichier(ms));
-                self.effets.push(Effet::EnregistreSous { dossier, nom, format: self.reglages.format });
+                self.effets.push(Effet::EnregistreSous {
+                    dossier,
+                    nom,
+                    format: self.reglages.format,
+                });
             }
             Sortie::Breezy => {
                 v.commence_sortie(Bouton::Enregistrer);
                 let (base, notes) = (v.base.clone(), v.h.doc.json());
                 let (d, nom) = (self.dossier_images(), self.nom_fichier(ms));
                 self.effets.push(Effet::Fil(Box::new(move || {
-                    let r = breezy::ecrire(&base, &notes).and_then(|o| fichiers::ecrit_libre(&d, &nom, "breezy", &o));
+                    let r = breezy::ecrire(&base, &notes)
+                        .and_then(|o| fichiers::ecrit_libre(&d, &nom, "breezy", &o));
                     Ev::Enregistre(ICI, r)
                 })));
             }
@@ -115,7 +126,8 @@ impl App {
             }
             Sortie::CopierTexte => {
                 let t = std::mem::take(&mut v.texte_copie);
-                self.effets.push(Effet::Copie(Pour::EditeurTexte, Contenu::Texte(t)));
+                self.effets
+                    .push(Effet::Copie(Pour::EditeurTexte, Contenu::Texte(t)));
             }
             Sortie::Fermer => self.ferme(Fen::Editeur),
         }
@@ -148,7 +160,9 @@ impl App {
     }
 
     pub(super) fn rendue(&mut self, e: Export, i: Option<Image>) {
-        let Some(ms) = self.editeur().map(|v| v.ms) else { return };
+        let Some(ms) = self.editeur().map(|v| v.ms) else {
+            return;
+        };
         let Some(i) = i else {
             let (b, texte) = match e {
                 Export::Copier { .. } => (Bouton::Copier, "Impossible de copier"),
@@ -162,9 +176,13 @@ impl App {
         };
         let s = Source::de(i.clone());
         match e {
-            Export::Copier { ferme } => self.effets.push(Effet::Copie(Pour::Editeur { ferme }, Contenu::Image(s))),
+            Export::Copier { ferme } => self
+                .effets
+                .push(Effet::Copie(Pour::Editeur { ferme }, Contenu::Image(s))),
             Export::Enregistrer => self.enregistre(ICI, s, ms),
-            Export::Sous(c) => self.effets.push(Effet::Fil(Box::new(move || Ev::Enregistre(ICI, ecrit_a(&s, &c))))),
+            Export::Sous(c) => self.effets.push(Effet::Fil(Box::new(move || {
+                Ev::Enregistre(ICI, ecrit_a(&s, &c))
+            }))),
             Export::Epingler => {
                 let ok = self.epingle(s, None);
                 self.fini(Bouton::Epingler, ok);
@@ -172,7 +190,11 @@ impl App {
             Export::Glisser => {
                 let (temp, nom) = (self.dossiers.temp.clone(), self.nom_fichier(ms));
                 self.effets.push(Effet::Fil(Box::new(move || {
-                    Ev::Pret(Fen::Editeur, ICI, fichiers::ecrit_libre(&temp, &nom, "png", s.png()).ok())
+                    Ev::Pret(
+                        Fen::Editeur,
+                        ICI,
+                        fichiers::ecrit_libre(&temp, &nom, "png", s.png()).ok(),
+                    )
                 })));
             }
         }
@@ -203,7 +225,11 @@ impl App {
     }
 
     /// Le texte lu, pour l'éditeur. Faux si cette lecture n'est pas la sienne.
-    pub(super) fn editeur_lu(&mut self, jeton: u32, r: &mut Option<Result<Lecture, String>>) -> bool {
+    pub(super) fn editeur_lu(
+        &mut self,
+        jeton: u32,
+        r: &mut Option<Result<Lecture, String>>,
+    ) -> bool {
         if self.jeton_lecture != Some(jeton) {
             return false;
         }
@@ -215,7 +241,12 @@ impl App {
             }
             Some(Ok(_)) => {
                 v.lecture = Default::default();
-                self.annonce(Annonce { texte: "Aucun texte trouvé".into(), ton: Ton::Info, couleur: None, suite: None });
+                self.annonce(Annonce {
+                    texte: "Aucun texte trouvé".into(),
+                    ton: Ton::Info,
+                    couleur: None,
+                    suite: None,
+                });
             }
             r => {
                 v.lecture = Default::default();
@@ -229,7 +260,8 @@ impl App {
     // ------------------------------------------------------------ fichiers .breezy
 
     pub(super) fn ouvre_fichier(&mut self, c: PathBuf) {
-        self.effets.push(Effet::Fil(Box::new(move || Ev::Breezy(lit_breezy(&c)))));
+        self.effets
+            .push(Effet::Fil(Box::new(move || Ev::Breezy(lit_breezy(&c)))));
     }
     pub(super) fn breezy_lu(&mut self, r: Result<Box<(Image, serde_json::Value)>, &'static str>) {
         match r {
@@ -257,7 +289,10 @@ fn lit_breezy(c: &Path) -> Result<Box<(Image, serde_json::Value)>, &'static str>
 
 /// Écrit au chemin choisi ; l'extension fait le format.
 fn ecrit_a(s: &Source, c: &Path) -> Result<PathBuf, String> {
-    let ext = c.extension().map(|e| e.to_string_lossy().to_lowercase()).unwrap_or_default();
+    let ext = c
+        .extension()
+        .map(|e| e.to_string_lossy().to_lowercase())
+        .unwrap_or_default();
     let f = match ext.as_str() {
         "jpg" | "jpeg" => FormatImage::Jpg,
         "webp" => FormatImage::Webp,

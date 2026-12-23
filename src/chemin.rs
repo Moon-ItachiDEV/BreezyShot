@@ -52,7 +52,14 @@ impl Chemin {
     /// à une autre, elle y fait un trou.
     pub fn retourne(&self) -> Chemin {
         let c = self.cadre().centre();
-        self.transforme(&Affine { a: -1.0, b: 0.0, c: 0.0, d: 1.0, e: 2.0 * c.x, f: 0.0 })
+        self.transforme(&Affine {
+            a: -1.0,
+            b: 0.0,
+            c: 0.0,
+            d: 1.0,
+            e: 2.0 * c.x,
+            f: 0.0,
+        })
     }
 
     pub fn polyligne(points: &[Pt], ferme: bool) -> Chemin {
@@ -75,10 +82,26 @@ impl Chemin {
         let (kx, ky) = (rx * KAPPA, ry * KAPPA);
         let mut s = Chemin::new();
         s.va(c.x + rx, c.y);
-        s.cubique(pt(c.x + rx, c.y + ky), pt(c.x + kx, c.y + ry), pt(c.x, c.y + ry));
-        s.cubique(pt(c.x - kx, c.y + ry), pt(c.x - rx, c.y + ky), pt(c.x - rx, c.y));
-        s.cubique(pt(c.x - rx, c.y - ky), pt(c.x - kx, c.y - ry), pt(c.x, c.y - ry));
-        s.cubique(pt(c.x + kx, c.y - ry), pt(c.x + rx, c.y - ky), pt(c.x + rx, c.y));
+        s.cubique(
+            pt(c.x + rx, c.y + ky),
+            pt(c.x + kx, c.y + ry),
+            pt(c.x, c.y + ry),
+        );
+        s.cubique(
+            pt(c.x - kx, c.y + ry),
+            pt(c.x - rx, c.y + ky),
+            pt(c.x - rx, c.y),
+        );
+        s.cubique(
+            pt(c.x - rx, c.y - ky),
+            pt(c.x - kx, c.y - ry),
+            pt(c.x, c.y - ry),
+        );
+        s.cubique(
+            pt(c.x + kx, c.y - ry),
+            pt(c.x + rx, c.y - ky),
+            pt(c.x + rx, c.y),
+        );
         s.ferme();
         s
     }
@@ -170,7 +193,9 @@ impl Chemin {
         let mut debut = pt(0.0, 0.0);
         let mut ici = debut;
         let pas_de = |longueur: f32| {
-            ((longueur / tolerance.max(0.01)).sqrt() * 1.2).ceil().clamp(2.0, 96.0) as usize
+            ((longueur / tolerance.max(0.01)).sqrt() * 1.2)
+                .ceil()
+                .clamp(2.0, 96.0) as usize
         };
         for p in &self.pas {
             match *p {
@@ -434,7 +459,8 @@ impl Chemin {
             ry *= l.sqrt();
         }
         let den = (rx * p.y).powi(2) + (ry * p.x).powi(2);
-        let k = (((rx * ry).powi(2) - den).max(0.0) / den).sqrt() * if grand == sens { -1.0 } else { 1.0 };
+        let k = (((rx * ry).powi(2) - den).max(0.0) / den).sqrt()
+            * if grand == sens { -1.0 } else { 1.0 };
         let cc = pt(k * rx * p.y / ry, -k * ry * p.x / rx);
         let m = a.vers(b, 0.5);
         let c = pt(cp * cc.x - sp * cc.y + m.x, sp * cc.x + cp * cc.y + m.y);

@@ -2,7 +2,7 @@
 
 use super::*;
 use crate::anim::Ressort;
-use crate::app::types::{LigneLue, Lecture as Lue};
+use crate::app::types::{Lecture as Lue, LigneLue};
 use crate::couleur::Pinceau;
 use crate::modele::lecture as sens;
 
@@ -38,13 +38,20 @@ impl Lecture {
     }
     /// Le texte est arrivé ; faux si la lecture a été abandonnée entre-temps.
     pub fn recoit(&mut self, l: Lue) -> bool {
-        let Lecture::Lit(_, r) = self else { return false };
+        let Lecture::Lit(_, r) = self else {
+            return false;
+        };
         *r = Some(l);
         true
     }
     pub fn texte_choisi(&self) -> Option<String> {
         match self {
-            Lecture::Choix { lignes, de: Some(de), a, .. } => Some(sens::choisi(lignes, *de, *a)),
+            Lecture::Choix {
+                lignes,
+                de: Some(de),
+                a,
+                ..
+            } => Some(sens::choisi(lignes, *de, *a)),
             _ => None,
         }
     }
@@ -57,7 +64,10 @@ fn proche(mots: &[Rect], p: Pt) -> Option<usize> {
         let dy = (r.y - p.y).max(p.y - r.bas()).max(0.0);
         dx + dy * 8.0
     };
-    mots.iter().enumerate().min_by(|a, b| d(a.1).total_cmp(&d(b.1))).map(|x| x.0)
+    mots.iter()
+        .enumerate()
+        .min_by(|a, b| d(a.1).total_cmp(&d(b.1)))
+        .map(|x| x.0)
 }
 
 impl Editeur {
@@ -112,7 +122,13 @@ impl Editeur {
         }
     }
 
-    pub(super) fn peint_lecture(&mut self, ui: &mut Ui, vers: &dyn Fn(Pt) -> Pt, z: f32, image: Rect) {
+    pub(super) fn peint_lecture(
+        &mut self,
+        ui: &mut Ui,
+        vers: &dyn Fn(Pt) -> Pt,
+        z: f32,
+        image: Rect,
+    ) {
         let th = ui.th.clone();
         let t = ui.e.temps;
         let cadre = self.h.doc.cadre();
@@ -122,11 +138,20 @@ impl Editeur {
                 let mut lignes = lue.take().unwrap_or_default().lignes;
                 // Ce qui a été coupé par le recadrage ne se lit pas.
                 for l in &mut lignes {
-                    l.mots.retain(|m| cadre.contient(m.r.centre().0, m.r.centre().1));
+                    l.mots
+                        .retain(|m| cadre.contient(m.r.centre().0, m.r.centre().1));
                 }
                 lignes.retain(|l| !l.mots.is_empty());
-                let mots = lignes.iter().flat_map(|l| l.mots.iter().map(|m| m.r.en_rect())).collect();
-                self.lecture = Lecture::Choix { lignes, mots, de: None, a: 0 };
+                let mots = lignes
+                    .iter()
+                    .flat_map(|l| l.mots.iter().map(|m| m.r.en_rect()))
+                    .collect();
+                self.lecture = Lecture::Choix {
+                    lignes,
+                    mots,
+                    de: None,
+                    a: 0,
+                };
             } else {
                 ui.coupe(image, 0.0);
                 ui.t.remplir(image, th.accent.alpha(0.07));
@@ -137,7 +162,18 @@ impl Editeur {
                     let y = image.y - h + (image.h + h) * p;
                     let b = rect(image.x, y, image.l, h);
                     let c = th.accent;
-                    ui.t.remplir(b, Pinceau::Lineaire { de: pt(0.0, b.y), a: pt(0.0, b.bas()), arrets: vec![(0.0, c.alpha(0.0)), (0.92, c.alpha(0.30)), (1.0, BLANC.alpha(0.75))] });
+                    ui.t.remplir(
+                        b,
+                        Pinceau::Lineaire {
+                            de: pt(0.0, b.y),
+                            a: pt(0.0, b.bas()),
+                            arrets: vec![
+                                (0.0, c.alpha(0.0)),
+                                (0.92, c.alpha(0.30)),
+                                (1.0, BLANC.alpha(0.75)),
+                            ],
+                        },
+                    );
                     ui.anime = true;
                 }
                 ui.fin_coupe();
@@ -147,12 +183,23 @@ impl Editeur {
         if let Lecture::Choix { mots, de, a, .. } = &self.lecture {
             let k = ui.anim_de(id("mots"), 0.0, 1.0, Ressort::de(0.3, 0.0));
             let bord = (2.5 * z * ui.t.echelle).clamp(1.0, 3.0);
-            let boite = |r: &Rect| Rect::de_points(vers(r.origine()), vers(pt(r.droite(), r.bas()))).gonfle(bord);
+            let boite = |r: &Rect| {
+                Rect::de_points(vers(r.origine()), vers(pt(r.droite(), r.bas()))).gonfle(bord)
+            };
             // L'image se voile, les mots restent clairs.
-            let trous = mots.iter().map(|r| (crate::chemin::Chemin::arrondi(boite(r), [3.0; 4]), 0.0)).collect();
-            let e = Encre { traces: vec![(crate::chemin::Chemin::arrondi(image, [0.0; 4]), 0.0)], gommes: trous };
+            let trous = mots
+                .iter()
+                .map(|r| (crate::chemin::Chemin::arrondi(boite(r), [3.0; 4]), 0.0))
+                .collect();
+            let e = Encre {
+                traces: vec![(crate::chemin::Chemin::arrondi(image, [0.0; 4]), 0.0)],
+                gommes: trous,
+            };
             if mots.len() < 1500 {
-                ui.t.remplir(Forme::Encre(Arc::new(e)), crate::couleur::hexa(0x10141C, 0.40 * k));
+                ui.t.remplir(
+                    Forme::Encre(Arc::new(e)),
+                    crate::couleur::hexa(0x10141C, 0.40 * k),
+                );
             }
             let choix = de.map(|d| (d.min(*a), d.max(*a)));
             for (i, r) in mots.iter().enumerate() {

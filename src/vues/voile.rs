@@ -61,7 +61,11 @@ impl Format {
             Format::Tsl => {
                 let (t, s, l) = c.tsl();
                 let t = (t.round() as i32).rem_euclid(360);
-                format!("hsl({t}, {}%, {}%)", (s * 100.0).round(), (l * 100.0).round())
+                format!(
+                    "hsl({t}, {}%, {}%)",
+                    (s * 100.0).round(),
+                    (l * 100.0).round()
+                )
             }
         }
     }
@@ -177,20 +181,31 @@ impl Voile {
         let c = self.cadre_px();
         if maj {
             let place = |d: i32, p: i32, max: i32| if d < 0 { p } else { max - 1 - p };
-            let n = dx.abs().max(dy.abs()).min(place(dx, t.depart.0, c.l)).min(place(dy, t.depart.1, c.h));
+            let n = dx
+                .abs()
+                .max(dy.abs())
+                .min(place(dx, t.depart.0, c.l))
+                .min(place(dy, t.depart.1, c.h));
             dx = if dx < 0 { -n } else { n };
             dy = if dy < 0 { -n } else { n };
         }
-        let (x, y) = (t.depart.0.min(t.depart.0 + dx), t.depart.1.min(t.depart.1 + dy));
+        let (x, y) = (
+            t.depart.0.min(t.depart.0 + dx),
+            t.depart.1.min(t.depart.1 + dy),
+        );
         Some(rect_px(x, y, dx.abs() + 1, dy.abs() + 1))
     }
 
     fn cible(&self, p: (i32, i32)) -> Option<Cible> {
         let c = self.cadre_px();
-        self.cibles.iter().find(|f| f.r.contient(p.0, p.1)).copied().filter(|f| {
-            let v = f.r.inter(&c);
-            v.l >= self.mode.mini() && v.h >= self.mode.mini()
-        })
+        self.cibles
+            .iter()
+            .find(|f| f.r.contient(p.0, p.1))
+            .copied()
+            .filter(|f| {
+                let v = f.r.inter(&c);
+                v.l >= self.mode.mini() && v.h >= self.mode.mini()
+            })
     }
 
     pub fn peindre(&mut self, ui: &mut Ui) {
@@ -248,7 +263,8 @@ impl Voile {
         };
         if rayon > 0.5 {
             let mut ch = crate::chemin::Chemin::arrondi(tout, [0.0; 4]);
-            ch.pas.extend(crate::chemin::Chemin::arrondi(r, [rayon; 4]).retourne().pas);
+            ch.pas
+                .extend(crate::chemin::Chemin::arrondi(r, [rayon; 4]).retourne().pas);
             ui.t.remplir(Forme::from(ch), c);
             return;
         }
@@ -273,26 +289,41 @@ impl Voile {
 
     fn choix(&mut self, ui: &mut Ui) {
         let tout = rect(0.0, 0.0, ui.l, ui.h);
-        let rep = ui.zone_curseur(id("voile"), tout, if self.mode == Mode::Fenetre { Curseur::Fleche } else { Curseur::Croix });
+        let rep = ui.zone_curseur(
+            id("voile"),
+            tout,
+            if self.mode == Mode::Fenetre {
+                Curseur::Fleche
+            } else {
+                Curseur::Croix
+            },
+        );
         if ui.touche(Touche::Echap) || rep.droit || ui.e.droit {
             ui.dire(Msg::Annule);
             return;
         }
         self.espace = ui.e.espace && ui.e.bouton;
         ui.e.frappes.clear();
-        let entree = ui.anim_de(id("entree"), 0.0, 1.0, Ressort::de(0.10, 0.0)).clamp(0.0, 1.0);
+        let entree = ui
+            .anim_de(id("entree"), 0.0, 1.0, Ressort::de(0.10, 0.0))
+            .clamp(0.0, 1.0);
         let maj = ui.e.mods.maj;
         let ici = ui.e.souris.map(|s| self.px(s));
 
         if self.mode.trace() {
             if let (true, Some(p)) = (rep.debut, ici) {
-                self.trace = Some(Trace { depart: p, courant: p, souris: p });
+                self.trace = Some(Trace {
+                    depart: p,
+                    courant: p,
+                    souris: p,
+                });
             }
             if let (Some(p), Some(mut t)) = (ici, self.trace) {
                 let c = self.cadre_px();
                 if self.espace {
                     // Espace tenue : la zone suit la souris sans changer de taille.
-                    let borne = |d: i32, a: i32, b: i32, max: i32| d.clamp(-a.min(b), max - 1 - a.max(b));
+                    let borne =
+                        |d: i32, a: i32, b: i32, max: i32| d.clamp(-a.min(b), max - 1 - a.max(b));
                     let dx = borne(p.0 - t.souris.0, t.depart.0, t.courant.0, c.l);
                     let dy = borne(p.1 - t.souris.1, t.depart.1, t.courant.1, c.h);
                     t.depart = (t.depart.0 + dx, t.depart.1 + dy);
@@ -317,9 +348,14 @@ impl Voile {
         let zone = self.zone(maj);
         let mini = self.mode.mini();
         // Tant que la souris n'a pas vraiment bougé, un clic sur une page reste un clic.
-        let trace = zone.filter(|z| !self.mode.cibles() || z.l.max(z.h) as f32 > 4.0 * self.ecran.k);
+        let trace =
+            zone.filter(|z| !self.mode.cibles() || z.l.max(z.h) as f32 > 4.0 * self.ecran.k);
 
-        let cible = if trace.is_some() || !self.mode.cibles() { None } else { ici.and_then(|p| self.cible(p)) };
+        let cible = if trace.is_some() || !self.mode.cibles() {
+            None
+        } else {
+            ici.and_then(|p| self.cible(p))
+        };
         if rep.fin && self.trace.is_none() || rep.clic && trace.is_none() {
             if let (true, Some(c)) = (rep.clic, cible) {
                 ui.dire(Msg::Cible(c));
@@ -348,16 +384,33 @@ impl Voile {
             return;
         }
         if self.mode.cibles() {
-            let vise = cible.map(|c| (self.logique(c.r.inter(&self.cadre_px())), c.rayon / self.ecran.k));
+            let vise = cible.map(|c| {
+                (
+                    self.logique(c.r.inter(&self.cadre_px())),
+                    c.rayon / self.ecran.k,
+                )
+            });
             let (r, v) = self.survol.suit(ui, id("cible"), vise.map(|v| v.0));
-            let rayon = ui.anim(id("rayon"), vise.map(|v| v.1).unwrap_or(8.0), Ressort::VIF).max(0.0);
+            let rayon = ui
+                .anim(id("rayon"), vise.map(|v| v.1).unwrap_or(8.0), Ressort::VIF)
+                .max(0.0);
             if v > 0.01 && !r.vide() {
                 self.assombrit(ui, Some((r, rayon)), a);
                 ui.t.arrondi(r, rayon, hexa(0x05070B, a * (1.0 - v)));
                 let accent = crate::couleur::hex(0x2F9BFF).alpha(v);
                 ui.t.arrondi(r, rayon, accent.alpha(0.10));
-                ui.t.bord(r.gonfle(3.0), rayon + if rayon > 0.5 { 3.0 } else { 0.0 }, 3.0, accent);
-                ui.t.bord(r.gonfle(4.0), rayon + if rayon > 0.5 { 4.0 } else { 0.0 }, 1.0, BLANC.alpha(0.5 * v));
+                ui.t.bord(
+                    r.gonfle(3.0),
+                    rayon + if rayon > 0.5 { 3.0 } else { 0.0 },
+                    3.0,
+                    accent,
+                );
+                ui.t.bord(
+                    r.gonfle(4.0),
+                    rayon + if rayon > 0.5 { 4.0 } else { 0.0 },
+                    1.0,
+                    BLANC.alpha(0.5 * v),
+                );
                 return;
             }
         }
@@ -378,7 +431,11 @@ impl Voile {
             let age = (t - depuis) as f32;
             let total = pas * l.len().saturating_sub(1) as f32 + TRACE + TENUE;
             for (i, q) in l.iter().enumerate() {
-                let p = if ui.th.anime { sortie_forte(borne((age - i as f32 * pas) / TRACE)) } else { 1.0 };
+                let p = if ui.th.anime {
+                    sortie_forte(borne((age - i as f32 * pas) / TRACE))
+                } else {
+                    1.0
+                };
                 let mut b = self.logique(*q).marges(-2.0, -1.5).inter(&c);
                 b.l *= p;
                 dessus.push(b);
@@ -399,8 +456,16 @@ impl Voile {
                 ui.anime = true;
                 let l = (c.l * 0.35).clamp(60.0, 260.0);
                 let x = c.x - l + (c.l + l) * entree_sortie((age / 0.9).fract());
-                let arrets = vec![(0.0, BLANC.alpha(0.0)), (0.5, BLANC.alpha(0.34)), (1.0, BLANC.alpha(0.0))];
-                let g = Pinceau::Lineaire { de: pt(x, 0.0), a: pt(x + l, l * 0.25), arrets };
+                let arrets = vec![
+                    (0.0, BLANC.alpha(0.0)),
+                    (0.5, BLANC.alpha(0.34)),
+                    (1.0, BLANC.alpha(0.0)),
+                ];
+                let g = Pinceau::Lineaire {
+                    de: pt(x, 0.0),
+                    a: pt(x + l, l * 0.25),
+                    arrets,
+                };
                 ui.t.clip(c);
                 ui.t.remplir(rect(x, c.y, l, c.h), g);
                 ui.t.fin_clip();
@@ -433,7 +498,10 @@ impl Voile {
                 let b = courbe(borne((p - 0.06) / 0.94));
                 let s = courbe(borne(p / 0.92));
                 let (l, h) = (mele(de.l, vers.l, s), mele(de.h, vers.h, s));
-                let c = pt(mele(de.centre().x, vers.centre().x, a), mele(de.centre().y, vers.centre().y, b));
+                let c = pt(
+                    mele(de.centre().x, vers.centre().x, a),
+                    mele(de.centre().y, vers.centre().y, b),
+                );
                 let r = Rect::autour(c, l, h);
                 let rayon = mele(r0, vignettes::RAYON, s);
                 let pres = r.l * ui.t.echelle < e.reduite.l as f32 * 1.6;
@@ -456,7 +524,11 @@ impl Voile {
         if eclair > 0.004 && ui.th.anime {
             ui.t.arrondi(de, r0, BLANC.alpha(eclair));
         }
-        let but = if e.vers.is_some() { duree } else { 0.22 * f32::from(ui.th.anime as u8) };
+        let but = if e.vers.is_some() {
+            duree
+        } else {
+            0.22 * f32::from(ui.th.anime as u8)
+        };
         if t >= but && !fini {
             self.phase = Phase::Vole(e, fond, debut, true);
             ui.dire(Msg::VolFini);
@@ -492,10 +564,18 @@ impl Voile {
         }
         let c = self.cadre_px();
         let pas = if ui.e.mods.maj { 10 } else { 1 };
-        for (k, dx, dy) in [(Touche::Gauche, -1, 0), (Touche::Droite, 1, 0), (Touche::Haut, 0, -1), (Touche::Bas, 0, 1)] {
+        for (k, dx, dy) in [
+            (Touche::Gauche, -1, 0),
+            (Touche::Droite, 1, 0),
+            (Touche::Haut, 0, -1),
+            (Touche::Bas, 0, 1),
+        ] {
             if ui.touche(k) {
                 if let Some(v) = &mut self.vise {
-                    *v = ((v.0 + dx * pas).clamp(0, c.l - 1), (v.1 + dy * pas).clamp(0, c.h - 1));
+                    *v = (
+                        (v.0 + dx * pas).clamp(0, c.l - 1),
+                        (v.1 + dy * pas).clamp(0, c.h - 1),
+                    );
                 }
             }
         }
@@ -509,9 +589,20 @@ impl Voile {
         const CASE: f32 = 9.0;
         let cote = N as f32 * CASE;
         let (l, h) = (cote + 12.0, cote + 12.0 + 40.0);
-        let p = pt((x as f32 + 0.5) / self.ecran.k, (y as f32 + 0.5) / self.ecran.k);
-        let bx = if p.x + 24.0 + l > ui.l - 8.0 { p.x - 24.0 - l } else { p.x + 24.0 };
-        let by = if p.y + 24.0 + h > ui.h - 8.0 { p.y - 24.0 - h } else { p.y + 24.0 };
+        let p = pt(
+            (x as f32 + 0.5) / self.ecran.k,
+            (y as f32 + 0.5) / self.ecran.k,
+        );
+        let bx = if p.x + 24.0 + l > ui.l - 8.0 {
+            p.x - 24.0 - l
+        } else {
+            p.x + 24.0
+        };
+        let by = if p.y + 24.0 + h > ui.h - 8.0 {
+            p.y - 24.0 - h
+        } else {
+            p.y + 24.0
+        };
         let entree = ui.anim_de(id("loupe"), 0.0, 1.0, Ressort::de(0.22, 0.12));
         let b = rect(ui.net(bx), ui.net(by), l, h);
         ui.t.groupe(entree.clamp(0.0, 1.0), b.gonfle(60.0));
@@ -522,7 +613,12 @@ impl Voile {
         ui.t.remplir(v, hexa(0x808080, 1.0));
         let de = rect((x - N / 2) as f32, (y - N / 2) as f32, N as f32, N as f32);
         let vu = de.inter(&c.en_rect());
-        let vers = rect(v.x + (vu.x - de.x) * CASE, v.y + (vu.y - de.y) * CASE, vu.l * CASE, vu.h * CASE);
+        let vers = rect(
+            v.x + (vu.x - de.x) * CASE,
+            v.y + (vu.y - de.y) * CASE,
+            vu.l * CASE,
+            vu.h * CASE,
+        );
         ui.t.image_de(self.img.clone(), Some(vu), vers, 0.0, 1.0, Filtre::Net);
         let grille = NOIR.alpha(0.07);
         for i in 1..N {
@@ -531,7 +627,12 @@ impl Voile {
             ui.t.remplir(rect(v.x, v.y + i as f32 * CASE, cote, e), grille);
         }
         ui.t.fin_clip();
-        let m = rect(v.x + (N / 2) as f32 * CASE, v.y + (N / 2) as f32 * CASE, CASE, CASE);
+        let m = rect(
+            v.x + (N / 2) as f32 * CASE,
+            v.y + (N / 2) as f32 * CASE,
+            CASE,
+            CASE,
+        );
         ui.t.bord(m.gonfle(2.5), 3.5, 1.0, NOIR.alpha(0.55));
         ui.t.bord(m.gonfle(1.5), 2.5, 1.5, BLANC);
         let th = ui.th.clone();
@@ -546,7 +647,12 @@ impl Voile {
             while ui.largeur(&texte, st) > place && st.corps > 8.5 {
                 st.corps -= 0.5;
             }
-            ui.texte(rect(q.droite() + 8.0, y, place + 4.0, 34.0), &texte, st, th.texte);
+            ui.texte(
+                rect(q.droite() + 8.0, y, place + 4.0, 34.0),
+                &texte,
+                st,
+                th.texte,
+            );
             if valide {
                 ui.dire(Msg::Couleur(texte, co));
             }

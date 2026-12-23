@@ -20,8 +20,8 @@ use windows::Win32::Foundation::*;
 use windows::Win32::Graphics::Dwm::DwmFlush;
 use windows::Win32::System::DataExchange::COPYDATASTRUCT;
 use windows::Win32::System::LibraryLoader::GetModuleHandleW;
-use windows::Win32::System::Ole::OleInitialize;
 use windows::Win32::System::Memory::SetProcessWorkingSetSizeEx;
+use windows::Win32::System::Ole::OleInitialize;
 use windows::Win32::System::Threading::{CreateMutexW, GetCurrentProcess};
 use windows::Win32::UI::Accessibility::{HCF_HIGHCONTRASTON, HIGHCONTRASTW};
 use windows::Win32::UI::Input::KeyboardAndMouse::{VK_LBUTTON, VK_SPACE};
@@ -64,7 +64,9 @@ pub fn prend_clavier(f: Fen) -> bool {
 }
 /// Cet endroit déplace la fenêtre : un vide de sa barre de titre.
 pub fn poignee(f: Fen, p: Pt) -> bool {
-    etat(f, false, |e| e.poignees.iter().any(|r| r.contient(p)) && !e.actives.iter().any(|r| r.contient(p)))
+    etat(f, false, |e| {
+        e.poignees.iter().any(|r| r.contient(p)) && !e.actives.iter().any(|r| r.contient(p))
+    })
 }
 pub fn devant(f: Fen) {
     HOTE.with(|h| {
@@ -125,10 +127,22 @@ pub fn confie(d: &Demande) -> bool {
                 GetWindowThreadProcessId(h, Some(&mut p));
                 let _ = AllowSetForegroundWindow(p);
                 let t: Vec<u16> = d.ecrit().encode_utf16().collect();
-                let c = COPYDATASTRUCT { dwData: DEMANDE, cbData: (t.len() * 2) as u32, lpData: t.as_ptr() as *mut _ };
+                let c = COPYDATASTRUCT {
+                    dwData: DEMANDE,
+                    cbData: (t.len() * 2) as u32,
+                    lpData: t.as_ptr() as *mut _,
+                };
                 let mut r = 0;
                 let c = LPARAM(&c as *const _ as isize);
-                SendMessageTimeoutW(h, WM_COPYDATA, WPARAM(0), c, SMTO_ABORTIFHUNG, 3000, Some(&mut r));
+                SendMessageTimeoutW(
+                    h,
+                    WM_COPYDATA,
+                    WPARAM(0),
+                    c,
+                    SMTO_ABORTIFHUNG,
+                    3000,
+                    Some(&mut r),
+                );
                 return true;
             }
             if debut.elapsed().as_secs() >= 4 {
@@ -197,11 +211,24 @@ pub fn systeme() -> Systeme {
     const PERSO: &str = r"Software\Microsoft\Windows\CurrentVersion\Themes\Personalize";
     let lit = |n| registre::lit_nombre(registre::UTILISATEUR, PERSO, n);
     let mut anime = BOOL(1);
-    let mut c = HIGHCONTRASTW { cbSize: size_of::<HIGHCONTRASTW>() as u32, ..Default::default() };
+    let mut c = HIGHCONTRASTW {
+        cbSize: size_of::<HIGHCONTRASTW>() as u32,
+        ..Default::default()
+    };
     unsafe {
         let z = SYSTEM_PARAMETERS_INFO_UPDATE_FLAGS(0);
-        let _ = SystemParametersInfoW(SPI_GETCLIENTAREAANIMATION, 0, Some((&mut anime as *mut BOOL).cast()), z);
-        let _ = SystemParametersInfoW(SPI_GETHIGHCONTRAST, c.cbSize, Some((&mut c as *mut HIGHCONTRASTW).cast()), z);
+        let _ = SystemParametersInfoW(
+            SPI_GETCLIENTAREAANIMATION,
+            0,
+            Some((&mut anime as *mut BOOL).cast()),
+            z,
+        );
+        let _ = SystemParametersInfoW(
+            SPI_GETHIGHCONTRAST,
+            c.cbSize,
+            Some((&mut c as *mut HIGHCONTRASTW).cast()),
+            z,
+        );
     }
     Systeme {
         sombre: lit("AppsUseLightTheme") == Some(0),
@@ -227,8 +254,20 @@ pub fn vit(demande: Demande) -> Res<()> {
         RegisterClassExW(&c);
         let nom = large(&nom_unique());
         let titre = PCWSTR(nom.as_ptr());
-        let centre =
-            CreateWindowExW(WS_EX_TOOLWINDOW, CLASSE, titre, WS_POPUP, 0, 0, 0, 0, None, None, Some(m.into()), None)?;
+        let centre = CreateWindowExW(
+            WS_EX_TOOLWINDOW,
+            CLASSE,
+            titre,
+            WS_POPUP,
+            0,
+            0,
+            0,
+            0,
+            None,
+            None,
+            Some(m.into()),
+            None,
+        )?;
         CENTRE.store(centre.0 as isize, Ordering::Release);
         BARRE_DES_TACHES.set(RegisterWindowMessageW(w!("TaskbarCreated")));
 
@@ -328,17 +367,26 @@ unsafe extern "system" fn procedure(h: HWND, m: u32, w: WPARAM, l: LPARAM) -> LR
         }
         ICONE => {
             let e = (l.0 & 0xFFFF) as u32;
-            let (x, y) = (((w.0 & 0xFFFF) as i16) as i32, (((w.0 >> 16) & 0xFFFF) as i16) as i32);
+            let (x, y) = (
+                ((w.0 & 0xFFFF) as i16) as i32,
+                (((w.0 >> 16) & 0xFFFF) as i16) as i32,
+            );
             // Clic gauche ou clavier : 0x400 et 0x401 ; clic droit : menu contextuel.
             if e == 0x400 || e == 0x401 || e == WM_CONTEXTMENU {
-                interne(Interne::Ev(Ev::Icone { x, y, droit: e == WM_CONTEXTMENU }));
+                interne(Interne::Ev(Ev::Icone {
+                    x,
+                    y,
+                    droit: e == WM_CONTEXTMENU,
+                }));
                 tourne();
             }
         }
         WM_COPYDATA => {
             let c = unsafe { &*(l.0 as *const COPYDATASTRUCT) };
             if c.dwData == DEMANDE && c.cbData < 70_000 && !c.lpData.is_null() {
-                let t = unsafe { std::slice::from_raw_parts(c.lpData as *const u16, c.cbData as usize / 2) };
+                let t = unsafe {
+                    std::slice::from_raw_parts(c.lpData as *const u16, c.cbData as usize / 2)
+                };
                 if let Some(d) = Demande::relit(&String::from_utf16_lossy(t)) {
                     interne(Interne::Demande(d));
                 }
@@ -416,7 +464,9 @@ impl Hote {
                         interne(Interne::Copie(pour, prete, essais + 1));
                     });
                 }
-                Ok(false) => self.app.recoit(Ev::Copie(pour, Err("Le presse-papiers est occupé.".into()))),
+                Ok(false) => self
+                    .app
+                    .recoit(Ev::Copie(pour, Err("Le presse-papiers est occupé.".into()))),
                 Err(e) => self.app.recoit(Ev::Copie(pour, Err(e))),
             },
             Interne::Demande(d) => {
@@ -462,16 +512,28 @@ impl Hote {
     }
 
     fn arrivee(&mut self, f: Fen, a: Arrivee) {
-        let Some(w) = self.fenetres.get_mut(&f) else { return };
+        let Some(w) = self.fenetres.get_mut(&f) else {
+            return;
+        };
         match a {
-            Arrivee::Souris { en, appui, relache, double, droit } => {
+            Arrivee::Souris {
+                en,
+                appui,
+                relache,
+                double,
+                droit,
+            } => {
                 w.souris = en;
                 if appui {
                     w.bouton = true;
                 } else if w.bouton && !relache && !clavier::tenue(VK_LBUTTON) {
                     // Le relâchement nous a échappé (fenêtre d'une autre app par-dessus).
                     w.bouton = false;
-                    let e = Entrees { relache: true, bouton: false, ..self.entrees(f) };
+                    let e = Entrees {
+                        relache: true,
+                        bouton: false,
+                        ..self.entrees(f)
+                    };
                     self.passe(f, e);
                     return;
                 }
@@ -487,11 +549,20 @@ impl Hote {
                 if relache {
                     w.bouton = false;
                 }
-                let e = Entrees { appui, relache, double, droit, ..self.entrees(f) };
+                let e = Entrees {
+                    appui,
+                    relache,
+                    double,
+                    droit,
+                    ..self.entrees(f)
+                };
                 self.passe(f, e);
             }
             Arrivee::Molette(m) => {
-                let e = Entrees { molette: m, ..self.entrees(f) };
+                let e = Entrees {
+                    molette: m,
+                    ..self.entrees(f)
+                };
                 self.passe(f, e);
             }
             Arrivee::Frappe(x) => {
@@ -499,11 +570,18 @@ impl Hote {
                     || x.touche == Touche::Inser && x.mods.maj)
                     .then(|| copie::texte(self.centre))
                     .flatten();
-                let e = Entrees { frappes: vec![x], colle, ..self.entrees(f) };
+                let e = Entrees {
+                    frappes: vec![x],
+                    colle,
+                    ..self.entrees(f)
+                };
                 self.passe(f, e);
             }
             Arrivee::Saisie(t) => {
-                let e = Entrees { saisie: t, ..self.entrees(f) };
+                let e = Entrees {
+                    saisie: t,
+                    ..self.entrees(f)
+                };
                 self.passe(f, e);
             }
             Arrivee::Focus(oui) => {
@@ -564,7 +642,12 @@ impl Hote {
 
     /// L'écran vient d'afficher : tout ce qui bouge avance d'une image.
     fn image(&mut self) {
-        let l: Vec<Fen> = self.fenetres.iter().filter(|(_, w)| w.anime).map(|(f, _)| *f).collect();
+        let l: Vec<Fen> = self
+            .fenetres
+            .iter()
+            .filter(|(_, w)| w.anime)
+            .map(|(f, _)| *f)
+            .collect();
         for f in l {
             self.app.sales.insert(f);
             if let Some(w) = self.fenetres.get_mut(&f) {
@@ -586,7 +669,9 @@ impl Hote {
         if let Some(t) = p.copie {
             self.effet(Effet::Copie(Pour::Rien, crate::app::Contenu::Texte(t)));
         }
-        let Some(w) = self.fenetres.get_mut(&f) else { return };
+        let Some(w) = self.fenetres.get_mut(&f) else {
+            return;
+        };
         let r = {
             let peintre = &mut self.peintre;
             let dc = peintre.dc.clone();
@@ -611,7 +696,10 @@ impl Hote {
             let prend = matches!(w.pose.genre, Genre::Voile | Genre::Popup | Genre::Cadre);
             w.montre(prend);
             if matches!(f, Fen::Voile(_)) {
-                crate::journal::note(&format!("voile montre {} ms", self.recue.elapsed().as_millis()));
+                crate::journal::note(&format!(
+                    "voile montre {} ms",
+                    self.recue.elapsed().as_millis()
+                ));
             }
         }
         if let Err(e) = r {
@@ -638,7 +726,10 @@ impl Hote {
 
     fn regle_cadence(&mut self) {
         let t = self.temps();
-        let bouge = self.fenetres.iter().any(|(f, w)| w.anime || self.app.sales.contains(f));
+        let bouge = self
+            .fenetres
+            .iter()
+            .any(|(f, w)| w.anime || self.app.sales.contains(f));
         let avant = self.cadence.marche.swap(bouge, Ordering::AcqRel);
         if bouge && !avant {
             FIL_CADENCE.with(|f| {
@@ -648,7 +739,11 @@ impl Hote {
             });
         }
         if !bouge {
-            let prochain = self.fenetres.values().filter_map(|w| w.reveil).fold(f64::INFINITY, f64::min);
+            let prochain = self
+                .fenetres
+                .values()
+                .filter_map(|w| w.reveil)
+                .fold(f64::INFINITY, f64::min);
             if prochain.is_finite() {
                 let ms = ((prochain - t) * 1000.0).ceil().clamp(1.0, 3.6e6) as u32;
                 unsafe {
@@ -705,8 +800,10 @@ impl Hote {
                 }
             }
             Effet::Ferme(f) => {
-                let etait_devant =
-                    self.fenetres.get(&f).is_some_and(|w| w.est(unsafe { GetForegroundWindow() }));
+                let etait_devant = self
+                    .fenetres
+                    .get(&f)
+                    .is_some_and(|w| w.est(unsafe { GetForegroundWindow() }));
                 self.fenetres.remove(&f);
                 ETATS.with(|x| x.borrow_mut().remove(&f));
                 if etait_devant && matches!(f, Fen::Barre | Fen::Menu | Fen::Voile(_)) {
@@ -731,7 +828,11 @@ impl Hote {
             Effet::Agrandit(f) => {
                 if let Some(w) = self.fenetres.get(&f) {
                     unsafe {
-                        let c = if IsZoomed(w.hwnd).as_bool() { SW_RESTORE } else { SW_MAXIMIZE };
+                        let c = if IsZoomed(w.hwnd).as_bool() {
+                            SW_RESTORE
+                        } else {
+                            SW_MAXIMIZE
+                        };
                         let _ = ShowWindow(w.hwnd, c);
                     }
                 }
@@ -741,14 +842,35 @@ impl Hote {
                     w.opacite(a);
                 }
             }
-            Effet::Gele { jeton, seul, pointeur, icones } => {
-                let ecrans = self.app.ecrans.iter().filter(|e| seul.is_none_or(|s| s == e.num)).copied().collect();
+            Effet::Gele {
+                jeton,
+                seul,
+                pointeur,
+                icones,
+            } => {
+                let ecrans = self
+                    .app
+                    .ecrans
+                    .iter()
+                    .filter(|e| seul.is_none_or(|s| s == e.num))
+                    .copied()
+                    .collect();
                 let _ = icones;
-                gel::fige(&self.gpu, gel::Demande { jeton, ecrans, pointeur, recue: self.recue });
+                gel::fige(
+                    &self.gpu,
+                    gel::Demande {
+                        jeton,
+                        ecrans,
+                        pointeur,
+                        recue: self.recue,
+                    },
+                );
             }
             Effet::Rend => self.rend_clavier(),
             Effet::Fond(f) => {
-                let Some(w) = self.fenetres.get(&f) else { return };
+                let Some(w) = self.fenetres.get(&f) else {
+                    return;
+                };
                 let (r, k) = (w.pose.r, w.pose.k);
                 std::thread::spawn(move || {
                     if let Some(p) = gel::par_windows(&r) {
@@ -781,7 +903,12 @@ impl Hote {
                 });
             }
             Effet::Glisse(pour, c, image) => {
-                let h = self.fenetres.values().next().map(|w| w.hwnd).unwrap_or(self.centre);
+                let h = self
+                    .fenetres
+                    .values()
+                    .next()
+                    .map(|w| w.hwnd)
+                    .unwrap_or(self.centre);
                 self.modales.push_back(Box::new(move || {
                     let ok = glisser::glisse(h, &c, image.as_deref());
                     interne(Interne::Ev(Ev::Glisse(pour, ok)));
@@ -808,7 +935,9 @@ impl Hote {
     fn rend_clavier(&mut self) {
         let Some(h) = self.avant.take() else { return };
         unsafe {
-            if IsWindow(Some(h)).as_bool() && self.fenetres.values().any(|w| w.est(GetForegroundWindow())) {
+            if IsWindow(Some(h)).as_bool()
+                && self.fenetres.values().any(|w| w.est(GetForegroundWindow()))
+            {
                 let _ = SetForegroundWindow(h);
             }
         }
@@ -819,7 +948,12 @@ impl Hote {
         self.peintre.range(0);
         self.gpu.repose();
         unsafe {
-            let _ = SetProcessWorkingSetSizeEx(GetCurrentProcess(), usize::MAX, usize::MAX, Default::default());
+            let _ = SetProcessWorkingSetSizeEx(
+                GetCurrentProcess(),
+                usize::MAX,
+                usize::MAX,
+                Default::default(),
+            );
         }
     }
 }
@@ -829,7 +963,14 @@ fn ouvre(t: &str) {
     use windows::Win32::UI::Shell::ShellExecuteW;
     let t = large(t);
     unsafe {
-        ShellExecuteW(None, w!("open"), PCWSTR(t.as_ptr()), None, None, SW_SHOWNORMAL);
+        ShellExecuteW(
+            None,
+            w!("open"),
+            PCWSTR(t.as_ptr()),
+            None,
+            None,
+            SW_SHOWNORMAL,
+        );
     }
 }
 

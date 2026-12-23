@@ -128,12 +128,14 @@ fn archive(entrees: &[(&str, &[u8])]) -> Vec<u8> {
 }
 
 fn desarchive(o: &[u8]) -> Option<Vec<(String, &[u8])>> {
-    let m16 = |i: usize| Some(u16::from_le_bytes(o.get(i..i.checked_add(2)?)?.try_into().ok()?) as usize);
-    let m32 = |i: usize| Some(u32::from_le_bytes(o.get(i..i.checked_add(4)?)?.try_into().ok()?) as usize);
+    let m16 =
+        |i: usize| Some(u16::from_le_bytes(o.get(i..i.checked_add(2)?)?.try_into().ok()?) as usize);
+    let m32 =
+        |i: usize| Some(u32::from_le_bytes(o.get(i..i.checked_add(4)?)?.try_into().ok()?) as usize);
     let bas = o.len().checked_sub(22)?;
-    let fin = (bas.saturating_sub(65_535)..=bas)
-        .rev()
-        .find(|&i| o[i..].starts_with(b"PK\x05\x06") && m16(i + 20).is_some_and(|c| i + 22 + c == o.len()))?;
+    let fin = (bas.saturating_sub(65_535)..=bas).rev().find(|&i| {
+        o[i..].starts_with(b"PK\x05\x06") && m16(i + 20).is_some_and(|c| i + 22 + c == o.len())
+    })?;
     let (n, mut p) = (m16(fin + 10)?, m32(fin + 16)?);
     if n > 64 {
         return None;
@@ -143,11 +145,23 @@ fn desarchive(o: &[u8]) -> Option<Vec<(String, &[u8])>> {
         if o.get(p..p + 4)? != b"PK\x01\x02" {
             return None;
         }
-        let (drapeaux, methode, crc, compresse, brut) = (m16(p + 8)?, m16(p + 10)?, m32(p + 16)?, m32(p + 20)?, m32(p + 24)?);
+        let (drapeaux, methode, crc, compresse, brut) = (
+            m16(p + 8)?,
+            m16(p + 10)?,
+            m32(p + 16)?,
+            m32(p + 20)?,
+            m32(p + 24)?,
+        );
         let (nom, extra, note, place) = (m16(p + 28)?, m16(p + 30)?, m16(p + 32)?, m32(p + 42)?);
-        let titre = std::str::from_utf8(o.get(p + 46..p + 46 + nom)?).ok()?.to_string();
+        let titre = std::str::from_utf8(o.get(p + 46..p + 46 + nom)?)
+            .ok()?
+            .to_string();
         p += 46 + nom + extra + note;
-        if o.get(place..place + 4)? != b"PK\x03\x04" || drapeaux & 1 != 0 || methode != 0 || compresse != brut {
+        if o.get(place..place + 4)? != b"PK\x03\x04"
+            || drapeaux & 1 != 0
+            || methode != 0
+            || compresse != brut
+        {
             return None;
         }
         let debut = place + 30 + m16(place + 26)? + m16(place + 28)?;
@@ -184,9 +198,21 @@ mod tests {
     #[test]
     fn les_refus() {
         let p = formats::png(&Pixels::uni(3, 3, hex(0)), true);
-        let f = |m: Value| archive(&[("breezy.json", m.to_string().as_bytes()), ("image.png", &p), ("annotations.json", b"{}")]);
-        assert_eq!(lire(&f(json!({"format":"breezy","version":2}))).err(), Some(Refus::PlusRecent));
-        assert_eq!(lire(&f(json!({"format":"autre","version":1}))).err(), Some(Refus::Abime));
+        let f = |m: Value| {
+            archive(&[
+                ("breezy.json", m.to_string().as_bytes()),
+                ("image.png", &p),
+                ("annotations.json", b"{}"),
+            ])
+        };
+        assert_eq!(
+            lire(&f(json!({"format":"breezy","version":2}))).err(),
+            Some(Refus::PlusRecent)
+        );
+        assert_eq!(
+            lire(&f(json!({"format":"autre","version":1}))).err(),
+            Some(Refus::Abime)
+        );
         assert!(lire(&f(json!({"format":"breezy","version":1}))).is_ok());
         assert!(ecrire(&Pixels::new(5001, 5000), &json!({})).is_err());
     }

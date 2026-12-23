@@ -28,7 +28,10 @@ pub const RIEN: Couleur = hexa(0x000000, 0.0);
 
 impl Couleur {
     pub fn alpha(self, a: f32) -> Couleur {
-        Couleur { a: self.a * a, ..self }
+        Couleur {
+            a: self.a * a,
+            ..self
+        }
     }
     pub fn opaque(self) -> Couleur {
         Couleur { a: 1.0, ..self }
@@ -135,7 +138,12 @@ impl Couleur {
             _ => (c, 0.0, x),
         };
         let m = val - c;
-        Couleur { r: r + m, v: v + m, b: b + m, a: 1.0 }
+        Couleur {
+            r: r + m,
+            v: v + m,
+            b: b + m,
+            a: 1.0,
+        }
     }
     pub fn tsv(self) -> (f32, f32, f32) {
         let max = self.r.max(self.v).max(self.b);
@@ -149,8 +157,16 @@ impl Couleur {
 pub enum Pinceau {
     Uni(Couleur),
     /// Dégradé le long d'un segment, en unités de la toile.
-    Lineaire { de: Pt, a: Pt, arrets: Vec<(f32, Couleur)> },
-    Radial { c: Pt, r: f32, arrets: Vec<(f32, Couleur)> },
+    Lineaire {
+        de: Pt,
+        a: Pt,
+        arrets: Vec<(f32, Couleur)>,
+    },
+    Radial {
+        c: Pt,
+        r: f32,
+        arrets: Vec<(f32, Couleur)>,
+    },
 }
 
 impl From<Couleur> for Pinceau {
@@ -171,8 +187,16 @@ impl Pinceau {
         let f = |a: Vec<(f32, Couleur)>| a.into_iter().map(|(p, c)| (p, c.alpha(k))).collect();
         match self {
             Pinceau::Uni(c) => Pinceau::Uni(c.alpha(k)),
-            Pinceau::Lineaire { de, a, arrets } => Pinceau::Lineaire { de, a, arrets: f(arrets) },
-            Pinceau::Radial { c, r, arrets } => Pinceau::Radial { c, r, arrets: f(arrets) },
+            Pinceau::Lineaire { de, a, arrets } => Pinceau::Lineaire {
+                de,
+                a,
+                arrets: f(arrets),
+            },
+            Pinceau::Radial { c, r, arrets } => Pinceau::Radial {
+                c,
+                r,
+                arrets: f(arrets),
+            },
         }
     }
     pub fn transforme(self, m: &Affine) -> Pinceau {

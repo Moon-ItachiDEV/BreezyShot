@@ -79,7 +79,12 @@ pub const ID_IMPR: i32 = 101;
 
 fn mods_win(m: Mods) -> HOT_KEY_MODIFIERS {
     let mut r = MOD_NOREPEAT;
-    for (v, f) in [(m.ctrl, MOD_CONTROL), (m.maj, MOD_SHIFT), (m.alt, MOD_ALT), (m.win, MOD_WIN)] {
+    for (v, f) in [
+        (m.ctrl, MOD_CONTROL),
+        (m.maj, MOD_SHIFT),
+        (m.alt, MOD_ALT),
+        (m.win, MOD_WIN),
+    ] {
         if v {
             r |= f;
         }
@@ -97,9 +102,12 @@ pub fn inscrit(h: HWND, l: &[(Action, Combi)]) -> Vec<Action> {
         }
     }
     for (a, c) in l {
-        let Some(i) = ids.iter().position(|x| x == a) else { continue };
-        let ok = code(c.touche)
-            .is_some_and(|v| unsafe { RegisterHotKey(Some(h), i as i32 + 1, mods_win(c.mods), v.0 as u32) }.is_ok());
+        let Some(i) = ids.iter().position(|x| x == a) else {
+            continue;
+        };
+        let ok = code(c.touche).is_some_and(|v| {
+            unsafe { RegisterHotKey(Some(h), i as i32 + 1, mods_win(c.mods), v.0 as u32) }.is_ok()
+        });
         if !ok {
             refus.push(*a);
         }
@@ -152,7 +160,10 @@ const LISTE: [Action; 11] = [
 ];
 
 pub fn win_maj_s(a: Option<Action>) -> bool {
-    let i = a.and_then(|a| LISTE.iter().position(|x| *x == a)).map(|i| i as u8 + 1).unwrap_or(0);
+    let i = a
+        .and_then(|a| LISTE.iter().position(|x| *x == a))
+        .map(|i| i as u8 + 1)
+        .unwrap_or(0);
     WIN_MAJ_S.store(i, Ordering::Relaxed);
     ajuste()
 }
@@ -196,16 +207,36 @@ unsafe extern "system" fn crochet(n: i32, w: WPARAM, l: LPARAM) -> LRESULT {
     if SAISIE.load(Ordering::Relaxed) {
         let modif = matches!(
             vk,
-            VK_LCONTROL | VK_RCONTROL | VK_LSHIFT | VK_RSHIFT | VK_LMENU | VK_RMENU | VK_LWIN | VK_RWIN
+            VK_LCONTROL
+                | VK_RCONTROL
+                | VK_LSHIFT
+                | VK_RSHIFT
+                | VK_LMENU
+                | VK_RMENU
+                | VK_LWIN
+                | VK_RWIN
         );
         if bas {
             let altgr = t(VK_RMENU) && t(VK_LCONTROL) && !t(VK_RCONTROL);
-            let mods = Mods { ctrl: t(VK_CONTROL) && !altgr, maj: t(VK_SHIFT), alt: t(VK_MENU) && !altgr, win };
+            let mods = Mods {
+                ctrl: t(VK_CONTROL) && !altgr,
+                maj: t(VK_SHIFT),
+                alt: t(VK_MENU) && !altgr,
+                win,
+            };
             let touche = if modif { Touche::Autre(0) } else { touche(vk) };
-            interne(Interne::Ev(Ev::Saisie(Frappe { touche, mods, repete: false })));
+            interne(Interne::Ev(Ev::Saisie(Frappe {
+                touche,
+                mods,
+                repete: false,
+            })));
         }
         // Les touches de contrôle passent : Windows doit savoir qu'elles se relèvent.
-        return if modif && !matches!(vk, VK_LWIN | VK_RWIN) { suite() } else { LRESULT(1) };
+        return if modif && !matches!(vk, VK_LWIN | VK_RWIN) {
+            suite()
+        } else {
+            LRESULT(1)
+        };
     }
     let i = WIN_MAJ_S.load(Ordering::Relaxed);
     if i != 0 && vk.0 == b'S' as u16 {
@@ -220,8 +251,14 @@ unsafe extern "system" fn crochet(n: i32, w: WPARAM, l: LPARAM) -> LRESULT {
         if win && t(VK_SHIFT) && !t(VK_CONTROL) && !t(VK_MENU) {
             AVALEE.set(true);
             // Une touche neutre : sans elle, relâcher Win ouvrirait le menu Démarrer.
-            let mut e = INPUT { r#type: INPUT_KEYBOARD, ..Default::default() };
-            e.Anonymous.ki = KEYBDINPUT { wVk: VIRTUAL_KEY(0xE8), ..Default::default() };
+            let mut e = INPUT {
+                r#type: INPUT_KEYBOARD,
+                ..Default::default()
+            };
+            e.Anonymous.ki = KEYBDINPUT {
+                wVk: VIRTUAL_KEY(0xE8),
+                ..Default::default()
+            };
             let mut r = e;
             r.Anonymous.ki.dwFlags = KEYEVENTF_KEYUP;
             unsafe { SendInput(&[e, r], size_of::<INPUT>() as i32) };

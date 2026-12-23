@@ -36,13 +36,16 @@ fn verifie_avec(texte: &str, cles: &[[u8; 32]], essais: bool) -> Option<Licence>
         return None;
     }
     let mut p = t.split('.');
-    let (Some("BS1"), Some(charge), Some(signature), None) = (p.next(), p.next(), p.next(), p.next()) else {
+    let (Some("BS1"), Some(charge), Some(signature), None) =
+        (p.next(), p.next(), p.next(), p.next())
+    else {
         return None;
     };
     let charge = URL_SAFE_NO_PAD.decode(charge).ok()?;
     let signature = Signature::from_slice(&URL_SAFE_NO_PAD.decode(signature).ok()?).ok()?;
-    let signee =
-        cles.iter().any(|c| PublicKey::from_slice(c).is_ok_and(|c| c.verify(&charge, &signature).is_ok()));
+    let signee = cles
+        .iter()
+        .any(|c| PublicKey::from_slice(c).is_ok_and(|c| c.verify(&charge, &signature).is_ok()));
     if !signee {
         return None;
     }
@@ -76,7 +79,14 @@ mod tests {
             t[i] = if t[i] == 'A' { 'B' } else { 'A' };
             assert_eq!(verifie(&t.into_iter().collect::<String>()), None);
         }
-        for t in ["", "BS1", "BS1.a.b", "BS2.a.b", "BS1.a.b.c", &"x".repeat(5000)] {
+        for t in [
+            "",
+            "BS1",
+            "BS1.a.b",
+            "BS2.a.b",
+            "BS1.a.b.c",
+            &"x".repeat(5000),
+        ] {
             assert_eq!(verifie(t), None);
         }
     }
@@ -87,7 +97,11 @@ mod tests {
         let cle: [u8; 32] = *k.pk;
         let fait = |c: &str| {
             let s = k.sk.sign(c.as_bytes(), None);
-            format!("BS1.{}.{}", URL_SAFE_NO_PAD.encode(c), URL_SAFE_NO_PAD.encode(*s))
+            format!(
+                "BS1.{}.{}",
+                URL_SAFE_NO_PAD.encode(c),
+                URL_SAFE_NO_PAD.encode(*s)
+            )
         };
         let v = |c: &str| verifie_avec(&fait(c), &[cle], false).map(|l| l.id);
         assert_eq!(v(r#"{"e":"pro","id":"A-1"}"#), Some("A-1".into()));

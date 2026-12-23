@@ -115,7 +115,12 @@ impl Rect {
         self.gonfle(-d)
     }
     pub fn marges(&self, dx: f32, dy: f32) -> Rect {
-        rect(self.x + dx, self.y + dy, self.l - 2.0 * dx, self.h - 2.0 * dy)
+        rect(
+            self.x + dx,
+            self.y + dy,
+            self.l - 2.0 * dx,
+            self.h - 2.0 * dy,
+        )
     }
     pub fn decale(&self, dx: f32, dy: f32) -> Rect {
         rect(self.x + dx, self.y + dy, self.l, self.h)
@@ -155,7 +160,12 @@ impl Rect {
     }
     pub fn vers(&self, b: &Rect, t: f32) -> Rect {
         let v = |a: f32, b: f32| a + (b - a) * t;
-        rect(v(self.x, b.x), v(self.y, b.y), v(self.l, b.l), v(self.h, b.h))
+        rect(
+            v(self.x, b.x),
+            v(self.y, b.y),
+            v(self.l, b.l),
+            v(self.h, b.h),
+        )
     }
     /// Retire et rend une bande à gauche (de même pour les trois autres côtés).
     pub fn prend_gauche(&mut self, l: f32) -> Rect {
@@ -235,17 +245,36 @@ impl Affine {
         f: 0.0,
     };
     pub fn deplace(x: f32, y: f32) -> Affine {
-        Affine { e: x, f: y, ..Affine::ID }
+        Affine {
+            e: x,
+            f: y,
+            ..Affine::ID
+        }
     }
     pub fn echelle(k: f32) -> Affine {
-        Affine { a: k, d: k, ..Affine::ID }
+        Affine {
+            a: k,
+            d: k,
+            ..Affine::ID
+        }
     }
     pub fn echelle_xy(x: f32, y: f32) -> Affine {
-        Affine { a: x, d: y, ..Affine::ID }
+        Affine {
+            a: x,
+            d: y,
+            ..Affine::ID
+        }
     }
     pub fn tourne(rad: f32) -> Affine {
         let (s, c) = rad.sin_cos();
-        Affine { a: c, b: s, c: -s, d: c, e: 0.0, f: 0.0 }
+        Affine {
+            a: c,
+            b: s,
+            c: -s,
+            d: c,
+            e: 0.0,
+            f: 0.0,
+        }
     }
     /// Agrandit et tourne autour d'un point.
     pub fn autour(c: Pt, k: f32, rad: f32) -> Affine {

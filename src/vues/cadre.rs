@@ -16,7 +16,11 @@ pub fn titre(ui: &mut Ui, texte: &str, agrandir: bool) -> Rect {
     let r = rect(0.0, 0.0, ui.l, HAUTEUR);
     ui.poignee(r);
     let encre = if ui.e.actif { th.texte } else { th.texte3 };
-    let l = if texte.is_empty() { 0.0 } else { ui.texte(rect(20.0, 0.0, ui.l * 0.5, HAUTEUR), texte, T_FORT, encre) };
+    let l = if texte.is_empty() {
+        0.0
+    } else {
+        ui.texte(rect(20.0, 0.0, ui.l * 0.5, HAUTEUR), texte, T_FORT, encre)
+    };
     let mut x = ui.l;
     let mut place = || {
         x -= BOUTON;
@@ -55,7 +59,8 @@ pub fn titre(ui: &mut Ui, texte: &str, agrandir: bool) -> Rect {
             ui.t.bord(rect(m.x - 5.0, m.y - 3.0, 8.0, 8.0), 1.6, ep, c);
             let mut k = crate::chemin::Chemin::new();
             k.va(m.x - 2.5, m.y - 5.0).ligne(m.x + 3.2, m.y - 5.0);
-            k.quad(pt(m.x + 5.0, m.y - 5.0), pt(m.x + 5.0, m.y - 3.2)).ligne(m.x + 5.0, m.y + 2.5);
+            k.quad(pt(m.x + 5.0, m.y - 5.0), pt(m.x + 5.0, m.y - 3.2))
+                .ligne(m.x + 5.0, m.y + 2.5);
             ui.t.tracer(k, crate::dessin::Trait::de(ep), c);
         } else {
             ui.t.bord(rect(m.x - 5.0, m.y - 5.0, 10.0, 10.0), 1.8, ep, c);
@@ -67,7 +72,12 @@ pub fn titre(ui: &mut Ui, texte: &str, agrandir: bool) -> Rect {
     let r = place();
     let (clic, c) = bouton(ui, "Réduire", r);
     let m = net(ui, r);
-    ui.t.segment(pt(m.x - 5.0, m.y + ep / 2.0), pt(m.x + 5.0, m.y + ep / 2.0), ep, c);
+    ui.t.segment(
+        pt(m.x - 5.0, m.y + ep / 2.0),
+        pt(m.x + 5.0, m.y + ep / 2.0),
+        ep,
+        c,
+    );
     if clic {
         ui.dire(Msg::Reduit);
     }

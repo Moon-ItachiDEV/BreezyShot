@@ -87,7 +87,10 @@ impl App {
         }
     }
 
-    pub(super) fn termine(&mut self, _f: Fen) {
+    pub(super) fn termine(&mut self) {
+        if self.part_film() {
+            return;
+        }
         if let Etape::Attend(a) = self.etape {
             self.effets.push(Effet::Echap(false));
             self.ferme(Fen::Decompte);
@@ -108,7 +111,12 @@ impl App {
             pointeur: self.reglages.pointeur && !matches!(a, Action::Pipette | Action::Texte),
             icones: self.reglages.masquer_icones && a == Action::PleinEcran,
         });
-        self.etape = Etape::Vise(Visee { jeton, action: a, geles: Vec::new(), choix: None });
+        self.etape = Etape::Vise(Visee {
+            jeton,
+            action: a,
+            geles: Vec::new(),
+            choix: None,
+        });
     }
 
     /// La dernière zone, si son écran est toujours là, à la même place.
@@ -119,7 +127,9 @@ impl App {
     }
 
     pub(super) fn gele(&mut self, jeton: u32, g: Gele) {
-        let Etape::Vise(v) = &mut self.etape else { return };
+        let Etape::Vise(v) = &mut self.etape else {
+            return;
+        };
         if v.jeton != jeton {
             return;
         }
@@ -136,16 +146,26 @@ impl App {
         o.cibles = g.cibles;
         o.pixels = g.pixels;
         o.format = self.format_couleur;
-        let pose = Pose { r: g.ecran.r, k: g.ecran.k, genre: Genre::Voile, titre: "BreezyShot", min: None };
+        let pose = Pose {
+            r: g.ecran.r,
+            k: g.ecran.k,
+            genre: Genre::Voile,
+            titre: "BreezyShot",
+            min: None,
+        };
         self.ouvre(Fen::Voile(num), Vue::Voile(Box::new(o)), pose);
     }
 
     pub(super) fn pixels(&mut self, jeton: u32, num: u8, p: crate::pixels::Image) {
-        let Etape::Vise(v) = &mut self.etape else { return };
+        let Etape::Vise(v) = &mut self.etape else {
+            return;
+        };
         if v.jeton != jeton {
             return;
         }
-        let Some(g) = v.geles.iter_mut().find(|g| g.ecran.num == num) else { return };
+        let Some(g) = v.geles.iter_mut().find(|g| g.ecran.num == num) else {
+            return;
+        };
         g.pixels = Some(p.clone());
         let (action, choix) = (v.action, v.choix.take());
         if let Some(Vue::Voile(o)) = self.vues.get_mut(&Fen::Voile(num)) {
@@ -162,15 +182,24 @@ impl App {
     pub(super) fn gel_rate(&mut self, jeton: u32) {
         if matches!(&self.etape, Etape::Vise(v) if v.jeton == jeton) {
             self.annule();
-            self.erreur("Impossible de capturer", "Windows n'a pas rendu l'image de l'écran.", false);
+            self.erreur(
+                "Impossible de capturer",
+                "Windows n'a pas rendu l'image de l'écran.",
+                false,
+            );
         }
     }
 
     fn directe(&mut self, num: u8, a: Action) {
-        let Some(e) = self.gele_de(num).map(|g| g.ecran) else { return };
+        let Some(e) = self.gele_de(num).map(|g| g.ecran) else {
+            return;
+        };
         let tout = rect_px(0, 0, e.r.l, e.r.h);
         let r = if a == Action::DerniereZone {
-            self.zone_a_refaire().map(|z| z.1.inter(&tout)).filter(|r| !r.vide()).unwrap_or(tout)
+            self.zone_a_refaire()
+                .map(|z| z.1.inter(&tout))
+                .filter(|r| !r.vide())
+                .unwrap_or(tout)
         } else {
             tout
         };
@@ -190,15 +219,31 @@ impl App {
         let r = c.r.inter(&rect_px(0, 0, g.ecran.r.l, g.ecran.r.h));
         // Une fenêtre qui dépasse de l'écran n'a pas ses coins : on ne les arrondit pas.
         let rayon = if r == c.r { c.rayon } else { 0.0 };
+        self.cible = Some(c.hwnd);
         self.zone_choisie(f, r, rayon);
     }
 
     /// Zone choisie sur un écran, en pixels de cet écran.
     pub(super) fn zone_choisie(&mut self, f: Fen, r: RectPx, rayon: f32) {
         let Fen::Voile(num) = f else { return };
-        let Etape::Vise(v) = &mut self.etape else { return };
+        let Etape::Vise(v) = &mut self.etape else {
+            return;
+        };
         let action = v.action;
-        let Some(g) = v.geles.iter().find(|g| g.ecran.num == num).cloned() else { return };
+        let Some(g) = v.geles.iter().find(|g| g.ecran.num == num).cloned() else {
+            return;
+        };
+        let cible = self.cible.take();
+        if matches!(action, Action::Video | Action::Gif | Action::Defilante) {
+            // Ce qui dure se prend sur l'écran vivant, pas sur l'image figée.
+            self.ferme_voiles();
+            self.etape = Etape::Libre;
+            self.effets.push(Effet::Rend);
+            return match action {
+                Action::Defilante => self.commence_defile(g.ecran, r, cible),
+                a => self.commence_film(g.ecran, r, a == Action::Gif),
+            };
+        }
         let Some(pixels) = g.pixels.clone() else {
             v.choix = Some((num, r, rayon));
             return;
@@ -215,7 +260,13 @@ impl App {
                 }
             }
         }
-        let decoupe = || if r == pixels.cadre() { pixels.clone() } else { pixels.recadre(r).partage() };
+        let decoupe = || {
+            if r == pixels.cadre() {
+                pixels.clone()
+            } else {
+                pixels.recadre(r).partage()
+            }
+        };
         match action {
             Action::Texte => {
                 if let Some(Vue::Voile(o)) = self.vues.get_mut(&f) {
@@ -223,7 +274,11 @@ impl App {
                     self.sales.insert(f);
                 }
                 self.effets.push(Effet::Lit(jeton, decoupe()));
-                self.etape = Etape::Lit { jeton, fen: f, zone: r };
+                self.etape = Etape::Lit {
+                    jeton,
+                    fen: f,
+                    zone: r,
+                };
             }
             _ => {
                 if action == Action::Zone {
@@ -240,12 +295,26 @@ impl App {
                 if directe(action) {
                     // Pas de voile encore : il ne s'ouvre que pour l'envol.
                     let o = Voile::new(ecran, g.img, Mode::Zone);
-                    let pose = Pose { r: ecran.r, k: ecran.k, genre: Genre::Flottant, titre: "BreezyShot", min: None };
+                    let pose = Pose {
+                        r: ecran.r,
+                        k: ecran.k,
+                        genre: Genre::Flottant,
+                        titre: "BreezyShot",
+                        min: None,
+                    };
                     self.ouvre(f, Vue::Voile(Box::new(o)), pose);
                 } else {
                     self.effets.push(Effet::Rend);
                 }
-                self.prise(image, ecran, Depart { fen: f, de: r, rayon });
+                self.prise(
+                    image,
+                    ecran,
+                    Some(Depart {
+                        fen: f,
+                        de: r,
+                        rayon,
+                    }),
+                );
             }
         }
     }
@@ -254,7 +323,10 @@ impl App {
         if let Some(Vue::Voile(o)) = self.vues.get(&f) {
             self.format_couleur = o.format;
         }
-        self.effets.push(Effet::Copie(Pour::Couleur(c), Contenu::Texte(texte.clone())));
+        self.effets.push(Effet::Copie(
+            Pour::Couleur(c),
+            Contenu::Texte(texte.clone()),
+        ));
         self.couleur_copiee = texte;
         self.ferme_voiles();
         self.etape = Etape::Libre;
@@ -286,12 +358,4 @@ impl App {
     }
 
     pub(super) fn voile_ferme(&mut self) {}
-
-    /// Un texte vient d'être lu : pour l'éditeur, ou pour la zone choisie.
-    pub(super) fn lu(&mut self, jeton: u32, r: Result<Lecture, String>) {
-        let mut r = Some(r);
-        if self.editeur_lu(jeton, &mut r) {
-            return;
-        }
-    }
 }

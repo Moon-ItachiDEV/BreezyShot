@@ -23,7 +23,12 @@ pub struct Decompte {
 
 impl Decompte {
     pub fn new(total: f32) -> Decompte {
-        Decompte { total, debut: None, presence: Presence::default(), fini: false }
+        Decompte {
+            total,
+            debut: None,
+            presence: Presence::default(),
+            fini: false,
+        }
     }
 
     pub fn peindre(&mut self, ui: &mut Ui) {
@@ -39,19 +44,36 @@ impl Decompte {
         let c = pt(ui.l / 2.0, 90.0);
         ui.t.groupe(p.clamp(0.0, 1.0), rect(0.0, 0.0, ui.l, ui.h));
         ui.t.pousse(Affine::autour(c, 0.8 + 0.2 * p, 0.0));
-        ui.panneau(Rect::autour(c, 2.0 * RAYON, 2.0 * RAYON), RAYON, crate::composants::Fond::Plein);
+        ui.panneau(
+            Rect::autour(c, 2.0 * RAYON, 2.0 * RAYON),
+            RAYON,
+            crate::composants::Fond::Plein,
+        );
         ui.t.cercle(c, RAYON - 7.0, 3.5, th.texte.alpha(0.10));
         let part = borne(reste / self.total);
         if part > 0.002 {
-            ui.t.tracer(Chemin::arc(c, RAYON - 7.0, -FRAC_PI_2, TAU * part.min(0.9999)), Trait::de(3.5), th.accent);
+            ui.t.tracer(
+                Chemin::arc(c, RAYON - 7.0, -FRAC_PI_2, TAU * part.min(0.9999)),
+                Trait::de(3.5),
+                th.accent,
+            );
         }
         let n = reste.ceil().max(1.0);
         let depuis = 1.0 - (reste - (n - 1.0)).clamp(0.0, 1.0);
-        let k = if th.anime { 0.72 + 0.28 * elan(depuis / 0.32) } else { 1.0 };
+        let k = if th.anime {
+            0.72 + 0.28 * elan(depuis / 0.32)
+        } else {
+            1.0
+        };
         let a = if th.anime { borne(depuis / 0.12) } else { 1.0 };
         ui.t.pousse(Affine::autour(c, k, 0.0));
         let st = Style::de(38.0, 600).famille(Famille::Chiffres).centre();
-        ui.texte(Rect::autour(c, 80.0, 50.0), &format!("{n}"), st, th.texte.alpha(a));
+        ui.texte(
+            Rect::autour(c, 80.0, 50.0),
+            &format!("{n}"),
+            st,
+            th.texte.alpha(a),
+        );
         ui.t.retire();
 
         // La croix, sous le disque.
