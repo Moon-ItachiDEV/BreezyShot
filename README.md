@@ -131,11 +131,12 @@ la même machine et avec la même épreuve :
 
 | | 0.8.5 | 0.9.0 |
 | --- | --- | --- |
-| Taille de l'exe | 14,6 Mo | 3,7 Mo |
+| Taille de l'exe | 14,6 Mo | 3,4 Mo |
 | Processus | 10 | 1 |
-| Mémoire au repos | 180 Mo | 4 Mo |
-| Processeur au repos | 1 à 3 % | 0 % |
-| Du raccourci à l'écran figé | 35 ms | 18 ms |
+| Mémoire au repos | 175 Mo | 4 Mo |
+| Processeur au repos | 0,3 à 1,6 % | 0 % |
+| Du lancement à la première capture | 0,9 s | 0,5 s |
+| Du raccourci à l'écran figé | 26 à 31 ms | 12 ms |
 
 Cette épreuve se rejoue à chaque envoi dans [la CI](.github/workflows/app.yml), sur une machine
 virtuelle sans carte graphique : seul l'écart compte. Pour la refaire chez vous :
