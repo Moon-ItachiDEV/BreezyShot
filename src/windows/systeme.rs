@@ -4,7 +4,7 @@
 use super::{clavier, dossiers, registre, version};
 use std::path::{Path, PathBuf};
 use windows::core::{w, BOOL, PCWSTR};
-use windows::Win32::Foundation::{FILETIME, HWND, LPARAM, SYSTEMTIME};
+use windows::Win32::Foundation::{FILETIME, HWND, LPARAM, SYSTEMTIME, WPARAM};
 use windows::Win32::Graphics::Dwm::DwmFlush;
 use windows::Win32::System::Time::{
     FileTimeToSystemTime, SystemTimeToFileTime, SystemTimeToTzSpecificLocalTime,
@@ -57,6 +57,7 @@ fn a_windows() -> bool {
 pub fn impr_ecran(centre: HWND, voulu: Option<bool>) -> bool {
     if let Some(oui) = voulu {
         registre::ecrit_nombre(&registre::a_nous(CLAVIER), OUTIL_CAPTURE, !oui as u32);
+        previent();
     }
     let libre = !a_windows();
     clavier::impr_ecran(centre, libre) && libre
@@ -67,7 +68,24 @@ pub fn rend_impr_ecran() {
     let c = registre::a_nous(CLAVIER);
     if registre::lit_nombre(registre::UTILISATEUR, &c, OUTIL_CAPTURE) == Some(0) {
         registre::ecrit_nombre(&c, OUTIL_CAPTURE, 1);
+        previent();
     }
+}
+
+/// Le clavier a changé : Windows et ses fenêtres l'apprennent, comme depuis Paramètres. Dans un
+/// fil à part, qu'une fenêtre bloquée ne retienne personne.
+fn previent() {
+    std::thread::spawn(|| unsafe {
+        SendMessageTimeoutW(
+            HWND_BROADCAST,
+            WM_SETTINGCHANGE,
+            WPARAM(0),
+            LPARAM(w!(r"Control Panel\Keyboard").as_ptr() as isize),
+            SMTO_ABORTIFHUNG,
+            1000,
+            None,
+        )
+    });
 }
 
 // ---------------------------------------------------------------- démarrage

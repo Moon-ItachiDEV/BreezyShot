@@ -2,7 +2,7 @@
 
 use super::capture::Etape;
 use super::*;
-use crate::modele::lecture::{assemble, code, Code};
+use crate::modele::lecture::{assemble, code, code_voulu, Code};
 
 impl App {
     /// Un texte vient d'être lu : pour l'éditeur, ou pour la zone choisie.
@@ -47,26 +47,17 @@ impl App {
             Ok(l) => l,
             Err(cause) => return self.erreur("Impossible de lire le texte", cause, false),
         };
-        // Un code seul dans la zone : c'est lui qu'on voulait.
-        if let Some((c, _)) = l.codes.first() {
-            let (texte, dit, suite) = match code(c) {
-                Code::Lien(u) => (u.clone(), "Lien copié", Some(("Ouvrir", Suivant::Lien(u)))),
-                Code::Wifi { passe: Some(p), .. } => (p, "Mot de passe Wi-Fi copié", None),
-                Code::Wifi { nom, passe: None } => (nom, "Nom du réseau Wi-Fi copié", None),
-                Code::Texte(t) => (t, "Texte du QR code copié", None),
-            };
-            self.effets
-                .push(Effet::Copie(Pour::Rien, Contenu::Texte(texte)));
-            return self.annonce(Annonce {
-                texte: dit.into(),
-                ton: Ton::Succes,
-                couleur: None,
-                suite,
-            });
-        }
         let texte = assemble(&l.lignes);
+        // Sans texte autour, un petit code est encore ce qu'on voulait.
+        let seul = match &l.codes[..] {
+            [(c, _)] if texte.trim().is_empty() => Some(c.as_str()),
+            _ => None,
+        };
+        if let Some(c) = code_voulu(&l.codes, (zone.l, zone.h)).or(seul) {
+            return self.code_lu(code(c));
+        }
         if texte.trim().is_empty() {
-            let suite = Some(("Réessayer", Suivant::Reessayer));
+            let suite = Some(("Réessayer".into(), Suivant::Reessayer));
             return self.annonce(Annonce {
                 texte: "Aucun texte trouvé".into(),
                 ton: Ton::Info,
@@ -78,6 +69,36 @@ impl App {
             Pour::Texte("Texte copié"),
             Contenu::Texte(texte),
         ));
+    }
+
+    fn code_lu(&mut self, c: Code) {
+        let (contenu, dit, suite) = match c {
+            Code::Lien { lien, site } => {
+                // Le bouton dit où il mène ; d'un nom trop long, c'est la fin qui compte.
+                let trop = site.len().saturating_sub(34);
+                let site = if trop > 0 {
+                    format!("…{}", &site[trop..])
+                } else {
+                    site
+                };
+                let suite = (format!("Ouvrir {site}"), Suivant::Lien(lien.clone()));
+                (Contenu::Texte(lien), "Lien copié", Some(suite))
+            }
+            Code::Wifi { passe: Some(p), .. } => {
+                (Contenu::Secret(p), "Mot de passe Wi-Fi copié", None)
+            }
+            Code::Wifi { nom, passe: None } => {
+                (Contenu::Texte(nom), "Nom du réseau Wi-Fi copié", None)
+            }
+            Code::Texte(t) => (Contenu::Texte(t), "Texte du QR code copié", None),
+        };
+        self.effets.push(Effet::Copie(Pour::Rien, contenu));
+        self.annonce(Annonce {
+            texte: dit.into(),
+            ton: Ton::Succes,
+            couleur: None,
+            suite,
+        });
     }
 
     /// Le bouton d'un bandeau.

@@ -176,7 +176,7 @@ impl Editeur {
         for (b, ic, nom) in petits {
             let r = place(&mut libre, 36.0);
             libre.prend_droite(2.0);
-            let i = id(b);
+            let i = id(("sortie", b));
             let fait = dit == Some(b);
             let attend = occupe == Some(b) || (b == Bouton::Texte && self.lecture.lit());
             let ic = if fait { Icone::Coche } else { ic };
@@ -219,7 +219,12 @@ impl Editeur {
         let th = ui.th.clone();
         let sujet = self.sujet();
         let pieces = self.pieces(sujet);
-        let etage: f32 = pieces.iter().map(Piece::largeur).sum::<f32>() + 20.0;
+        // Dans une petite fenêtre, ce sont les séparations qui se serrent.
+        let plein: f32 = pieces.iter().map(Piece::largeur).sum::<f32>() + 20.0;
+        let filets = pieces.iter().filter(|p| matches!(p, Piece::Filet)).count();
+        let trop = (plein - (ui.l - 16.0)).max(0.0);
+        let filet = (FILET - trop / filets.max(1) as f32).max(4.0);
+        let etage = plein - (FILET - filet) * filets as f32;
         let outils: usize = Outil::GROUPES.iter().map(|g| g.len()).sum();
         let rangee = (outils + 2) as f32 * PAS - 2.0 + 4.0 * FILET;
         let large = ui
@@ -247,7 +252,7 @@ impl Editeur {
         // ---- réglages
         if !pieces.is_empty() {
             let y = c.y;
-            let cle = id(("etage", sujet, self.choisi.is_some()));
+            let cle = id(("etage", sujet, !self.choisis.is_empty()));
             let a = if th.anime {
                 etape(ui.age(cle), 0.0, 0.16)
             } else {
@@ -261,8 +266,13 @@ impl Editeur {
             ui.decale(0.0, 5.0 * (1.0 - a));
             let mut x = c.centre().x - (etage - 20.0) / 2.0;
             for (n, p) in pieces.iter().enumerate() {
-                let r = rect(x, y, p.largeur(), ETAGE);
-                x += p.largeur();
+                let l = if matches!(p, Piece::Filet) {
+                    filet
+                } else {
+                    p.largeur()
+                };
+                let r = rect(x, y, l, ETAGE);
+                x += l;
                 self.piece(ui, p, r, id((cle, n)));
             }
             ui.fin_decale();
@@ -325,7 +335,7 @@ impl Editeur {
             );
         }
         for (o, r) in places {
-            let i = id(o);
+            let i = id(("outil", o));
             let rep = ui.zone_clavier(i, r, Curseur::Fleche);
             let en_main = o == self.main.outil;
             let s = ui.oui(id((i, "s")), rep.survol && !en_main, Ressort::VIF);
@@ -335,11 +345,8 @@ impl Editeur {
             ui.presse_debut(i, r, &rep);
             ui.t.icone(o.icone(), r.centre(), 20.0, th.texte.vers(th.sur_accent, e));
             ui.presse_fin();
-            if rep.debut || rep.clic {
-                let pose_un_fond = rep.debut && o == Outil::Fond && self.h.doc.fond.is_none();
-                if self.main.outil != o || self.choisi.is_some() || pose_un_fond {
-                    self.prend(o);
-                }
+            if (rep.debut || rep.clic) && (self.main.outil != o || !self.choisis.is_empty()) {
+                self.prend(o);
             }
             ui.bulle(i, rep.survol, r, o.nom(), true);
         }
@@ -347,7 +354,7 @@ impl Editeur {
     }
 
     fn pieces(&self, s: Outil) -> Vec<Piece> {
-        let o = self.choisi.and_then(|i| self.h.doc.objet(i));
+        let o = self.choisis.last().and_then(|i| self.h.doc.objet(*i));
         let m = &self.main;
         let i = s as usize;
         let choix = |v: Vec<(Signe, &'static str, Choix)>, n: usize| {
@@ -599,7 +606,7 @@ impl Editeur {
         let cy = r.centre().y;
         let carre = |x: f32| rect(x, cy - 16.0, 32.0, 32.0);
         match p {
-            Piece::Filet => ui.filet_v(r.x + FILET / 2.0, cy - 10.0, 20.0),
+            Piece::Filet => ui.filet_v(r.centre().x, cy - 10.0, 20.0),
             Piece::Choix(v) => {
                 let place = |k: usize| rect(r.x + 3.0 + k as f32 * 34.0, cy - 15.0, 32.0, 30.0);
                 if let Some(n) = v.iter().position(|c| c.3) {
@@ -777,12 +784,10 @@ impl Editeur {
                     (Icone::Supprimer, "Supprimer")
                 };
                 let rep = ui.bouton_icone_si(cle, q, ic, 17.0, Genre::Discret, true);
-                if let (true, Some(i)) = (rep.clic, self.choisi) {
-                    if double {
-                        self.duplique(i);
-                    } else {
-                        self.supprime(i);
-                    }
+                if rep.clic && double {
+                    self.duplique();
+                } else if rep.clic {
+                    self.supprime();
                 }
                 ui.bulle(cle, rep.survol, q, nom, true);
             }

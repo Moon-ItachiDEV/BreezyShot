@@ -118,6 +118,10 @@ impl App {
             let mut c = Carte::new(id, reduite, self.reglages.vignette_duree, d.is_some());
             if let Some(d) = &d {
                 c.attend(true);
+                // Une seule capture s'envole à la fois : la précédente est arrivée.
+                if let Some((f, _)) = self.vol {
+                    self.vol_fini(f);
+                }
                 self.vol = Some((d.fen, id));
             }
             self.montre_carte(&e, c);
@@ -137,17 +141,18 @@ impl App {
     pub(super) fn montre_carte(&mut self, e: &Ecran, c: Carte) {
         let t = self.temps;
         let pose = self.pose_vignettes(e);
+        let colonne = pose.r.h as f32 / pose.k;
         let coin = self.reglages.coin;
         match self.vues.get_mut(&Fen::Vignettes) {
             Some(Vue::Vignettes(v)) => {
                 v.coin = coin;
-                v.ajoute(c, t);
+                v.ajoute(c, colonne, t);
                 self.sales.insert(Fen::Vignettes);
                 self.place(Fen::Vignettes, pose);
             }
             _ => {
                 let mut v = Vignettes::new(coin);
-                v.ajoute(c, t);
+                v.ajoute(c, colonne, t);
                 self.ouvre(Fen::Vignettes, Vue::Vignettes(v), pose);
             }
         }
@@ -312,6 +317,10 @@ impl App {
                     self.avec_carte(id, |c, t| c.dit(Etat::Enregistree, t));
                     return;
                 }
+                // Déjà en train de s'écrire.
+                if std::mem::replace(&mut p.attend_fichier, true) {
+                    return;
+                }
                 let ms = p.ms;
                 self.enregistre(Pour::Carte(id), s, ms);
             }
@@ -376,8 +385,21 @@ impl App {
                 return;
             }
         }
+        match pour {
+            Pour::Garde => self.garde_s_ecrit = false,
+            Pour::Carte(id) => {
+                if let Some(p) = self.prises.get_mut(&id) {
+                    p.attend_fichier = false;
+                }
+            }
+            _ => {}
+        }
         match (r, pour) {
             (Err(e), _) => self.erreur("Impossible d'enregistrer", e, true),
+            // Supprimée pendant l'écriture : le fichier part aussi.
+            (Ok(c), Pour::Carte(id)) if self.jetees.remove(&id) => {
+                let _ = std::fs::remove_file(c);
+            }
             (Ok(c), Pour::Carte(id)) => {
                 if let Some(p) = self.prises.get_mut(&id) {
                     p.fichier = Some(c);
@@ -422,9 +444,13 @@ impl App {
 
     /// Le délai d'annulation est passé : la capture et ses fichiers partent.
     pub(super) fn carte_supprimee(&mut self, id: u32) {
-        let Some(p) = self.prises.remove(&id) else {
-            return;
-        };
+        if let Some(t) = self.jette_prise(id) {
+            self.effets.push(Effet::Fil(t));
+        }
+    }
+    /// Oublie une capture ; reste à effacer ses fichiers.
+    pub(super) fn jette_prise(&mut self, id: u32) -> Option<Travail> {
+        let p = self.prises.remove(&id)?;
         if p.attend_fichier || (self.pro() && self.reglages.gardes > 0 && p.recent.is_none()) {
             self.jetees.insert(id);
         }
@@ -433,7 +459,7 @@ impl App {
             Corps::Film(c) => Some(c.clone()),
             _ => None,
         };
-        self.effets.push(Effet::Fil(Box::new(move || {
+        Some(Box::new(move || {
             let mut ok = true;
             if let Some(n) = &p.recent {
                 ok &= fichiers::efface_recent(&d, n).is_ok();
@@ -442,7 +468,7 @@ impl App {
                 ok &= !c.exists() || std::fs::remove_file(c).is_ok();
             }
             Ev::Efface(ok)
-        })));
+        }))
     }
 
     /// Une capture que plus rien ne montre est oubliée.

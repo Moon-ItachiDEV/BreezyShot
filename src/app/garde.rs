@@ -82,6 +82,10 @@ impl App {
                 })));
             }
             Geste::Enregistrer => {
+                // Un double clic n'écrit pas deux fichiers.
+                if std::mem::replace(&mut self.garde_s_ecrit, true) {
+                    return;
+                }
                 self.garde_en_main = Some(nom);
                 let (d, n, f) = (
                     self.dossier_images(),

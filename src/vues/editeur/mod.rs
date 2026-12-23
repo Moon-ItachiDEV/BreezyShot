@@ -167,7 +167,7 @@ enum Geste {
         bouge: f64,
     },
     Deplace {
-        avant: Arc<Objet>,
+        avant: Vec<Arc<Objet>>,
         de: Pt,
         bouge: bool,
         deja: bool,
@@ -233,7 +233,7 @@ enum Ouvert {
     Rien,
     Enregistrer(Volet),
     Fermer(Volet),
-    Objet(Volet, Pt, u32),
+    Objet(Volet, Pt),
     Couleur(Nuancier),
 }
 
@@ -253,13 +253,17 @@ pub struct Editeur {
     pub main: Reglages,
     pub pro: bool,
     rendus: Rendus,
-    choisi: Option<u32>,
+    /// Les annotations choisies ; la dernière donne ses réglages au socle.
+    choisis: Vec<u32>,
     geste: Geste,
     vision: Vision,
     texte: Option<EnTexte>,
     ouvert: Ouvert,
-    /// Le document tel qu'il est sorti la dernière fois.
+    /// Le document tel qu'il est sorti la dernière fois, et celui qui est en train de sortir.
     sorti: Document,
+    part: Option<Document>,
+    /// L'outil à reprendre en quittant le fond.
+    avant_fond: Outil,
     /// Ce qui s'exporte, puis ce qui vient d'aboutir.
     occupe: Option<Bouton>,
     dit: Option<(Bouton, f64)>,
@@ -275,17 +279,29 @@ pub struct Editeur {
 }
 
 impl Editeur {
-    pub fn new(base: Image, doc: Option<Document>, ms: i64, main: Reglages, pro: bool) -> Editeur {
+    pub fn new(
+        base: Image,
+        doc: Option<Document>,
+        ms: i64,
+        mut main: Reglages,
+        pro: bool,
+    ) -> Editeur {
         let doc = doc.unwrap_or_else(|| Document::new(base.l, base.h));
+        // Le fond est un réglage de la capture d'avant : on repart avec un outil.
+        if main.outil == Outil::Fond {
+            main.outil = Fleche;
+        }
         Editeur {
             sorti: doc.clone(),
+            part: None,
+            avant_fond: Fleche,
             h: Historique::new(doc),
             base,
             ms,
             main,
             pro,
             rendus: Rendus::default(),
-            choisi: None,
+            choisis: Vec::new(),
             geste: Geste::Rien,
             vision: Vision::default(),
             texte: None,
@@ -304,7 +320,7 @@ impl Editeur {
 
     /// Quelque chose serait perdu en fermant.
     pub fn a_perdre(&self) -> bool {
-        self.h.doc != self.sorti
+        !self.h.doc.pareil(&self.sorti)
     }
     pub fn demande_fermer(&mut self) -> bool {
         self.finit_texte();
@@ -317,16 +333,19 @@ impl Editeur {
     pub fn commence_sortie(&mut self, b: Bouton) {
         self.occupe = Some(b);
         self.dit = None;
+        self.part = Some(self.h.doc.clone());
     }
     /// Une sortie a abouti, ou non.
     pub fn sortie_faite(&mut self, b: Bouton, ok: bool, temps: f64) {
         if self.occupe == Some(b) {
             self.occupe = None;
         }
+        let part = self.part.take();
         if ok {
             self.dit = Some((b, temps));
-            if b != Bouton::Texte {
-                self.sorti = self.h.doc.clone();
+            // Une épingle disparaît avec l'app : l'image n'est encore gardée nulle part.
+            if !matches!(b, Bouton::Texte | Bouton::Epingler) {
+                self.sorti = part.unwrap_or_else(|| self.h.doc.clone());
             }
         }
     }
@@ -359,14 +378,23 @@ impl Editeur {
     }
 
     fn demande(&mut self, ui: &mut Ui, s: Sortie) {
+        // Une sortie à la fois.
+        if self.occupe.is_some() && !matches!(s, Sortie::Fermer | Sortie::CopierTexte) {
+            return;
+        }
         self.finit_texte();
         rendu::mesure_tout(&mut self.h.doc, ui.f);
-        if !matches!(
-            s,
-            Sortie::Texte | Sortie::CopierTexte | Sortie::Fermer | Sortie::Breezy
-        ) {
-            self.rendue = Some(rendu::sortie(&self.h.doc, &self.base, ui.f));
-        }
+        self.rendue = match s {
+            Sortie::CopierTexte | Sortie::Fermer | Sortie::Breezy => None,
+            // Ce qui est masqué ne se lit pas. Sans fond ni recadrage, les mots restent à leur place.
+            Sortie::Texte if self.h.doc.objets.is_empty() => None,
+            Sortie::Texte => {
+                let mut d = self.h.doc.clone();
+                (d.fond, d.recadrage) = (None, None);
+                Some(rendu::sortie(&d, &self.base, ui.f))
+            }
+            _ => Some(rendu::sortie(&self.h.doc, &self.base, ui.f)),
+        };
         ui.dire(Msg::Editeur(s));
     }
 
@@ -397,8 +425,12 @@ impl Editeur {
                 self.geste = Geste::Avale;
             } else if self.pioche {
                 self.pioche = false;
-            } else if self.choisi.take().is_none() {
+            } else if self.main.outil == Outil::Fond {
+                self.prend(self.avant_fond);
+            } else if self.choisis.is_empty() {
                 ui.dire(Msg::Ferme);
+            } else {
+                self.choisis.clear();
             }
         }
         if ui.raccourci('C', false) {
@@ -415,8 +447,27 @@ impl Editeur {
             self.vision.ancre = None;
             self.vision.change = ui.e.temps;
         }
+        let reel = 1.0 / ui.t.echelle;
+        for (c, voulu) in [
+            ('1', reel),
+            ('+', self.vision.zoom.unwrap_or(self.vision.z) * 1.25),
+            ('-', self.vision.zoom.unwrap_or(self.vision.z) / 1.25),
+        ] {
+            // « + » se tape parfois avec Maj.
+            if ui.raccourci(c, false) || c == '+' && ui.raccourci(c, true) {
+                self.vision.ancre = None;
+                self.vision.zoom = Some(voulu.clamp(0.05, ZOOM_MAX));
+                self.vision.change = ui.e.temps;
+            }
+        }
         if pris {
             return;
+        }
+        if ui.raccourci('A', false) {
+            if self.main.outil == Outil::Fond {
+                self.prend(self.avant_fond);
+            }
+            self.choisis = self.h.doc.objets.iter().map(|o| o.id).collect();
         }
         if ui.raccourci('Z', false) {
             self.annule(ui.e.temps);
@@ -424,11 +475,11 @@ impl Editeur {
         if ui.raccourci('Y', false) || ui.raccourci('Z', true) {
             self.retablit();
         }
-        if let Some(i) = self.choisi {
+        if !self.choisis.is_empty() {
             if ui.touche(Touche::Suppr) || ui.touche(Touche::Retour) {
-                self.supprime(i);
+                self.supprime();
             } else if ui.raccourci('D', false) {
-                self.duplique(i);
+                self.duplique();
             }
             for (t, d) in [
                 (Touche::Gauche, pt(-1.0, 0.0)),
@@ -441,7 +492,8 @@ impl Editeur {
                 {
                     self.h.commence();
                     let k = if f.mods.maj { 10.0 } else { 1.0 };
-                    self.h.fait(|doc| doc.modifie(i, |o| o.deplace(d * k)));
+                    let avant = self.objets_choisis();
+                    self.deplace(&avant, d * k);
                     self.pousse = Some(ui.e.temps);
                     ui.reveille_dans(0.75);
                 }
@@ -468,19 +520,62 @@ impl Editeur {
                 if let Some(s) = s {
                     self.main.sorte = s;
                 }
-                self.prend(o);
+                // La touche du fond le range aussi.
+                self.prend(if o == Outil::Fond && self.main.outil == o {
+                    self.avant_fond
+                } else {
+                    o
+                });
             }
         }
     }
 
     fn prend(&mut self, o: Outil) {
         self.finit_texte();
+        if self.main.outil != Outil::Fond {
+            self.avant_fond = self.main.outil;
+        }
         self.main.outil = o;
-        self.choisi = None;
+        self.choisis.clear();
         self.pioche = false;
-        if o == Outil::Fond && self.h.doc.fond.is_none() {
-            let f = self.main.fond;
-            self.h.fait(|d| d.fond = Some(f));
+    }
+
+    // ------------------------------------------------------------ annotations choisies
+
+    fn objets_choisis(&self) -> Vec<Arc<Objet>> {
+        let l = self.h.doc.objets.iter();
+        l.filter(|o| self.choisis.contains(&o.id))
+            .cloned()
+            .collect()
+    }
+    /// L'annotation choisie, s'il n'y en a qu'une : elle montre ses poignées.
+    fn seule(&self) -> Option<&Arc<Objet>> {
+        match self.choisis[..] {
+            [i] => self.h.doc.objet(i),
+            _ => None,
+        }
+    }
+    /// Déplace depuis `avant`, sans que tout sorte de l'image : il en reste de quoi la reprendre.
+    fn deplace(&mut self, avant: &[Arc<Objet>], d: Pt) {
+        const RESTE: f32 = 16.0;
+        let Some(b) = avant.iter().map(|o| o.cadre()).reduce(|a, b| a.union(&b)) else {
+            return;
+        };
+        let k = self.h.doc.cadre().en_rect();
+        let m = RESTE / self.vision.z.max(0.05);
+        let axe = |d: f32, a: f32, b: f32, k0: f32, k1: f32| {
+            let m = m.min(b - a).min(k1 - k0);
+            // Déjà dehors, dans un ancien fichier : elle peut encore revenir.
+            d.clamp((k0 + m - b).min(0.0), (k1 - m - a).max(0.0))
+        };
+        let d = pt(
+            axe(d.x, b.x, b.droite(), k.x, k.droite()),
+            axe(d.y, b.y, b.bas(), k.y, k.bas()),
+        );
+        for o in avant {
+            let mut o = (**o).clone();
+            o.deplace(d);
+            self.h.doc.modifie(o.id, |x| *x = o);
         }
     }
 
@@ -495,25 +590,37 @@ impl Editeur {
         self.verifie_choix();
     }
     fn verifie_choix(&mut self) {
-        self.choisi = self.choisi.filter(|i| self.h.doc.objet(*i).is_some());
+        let doc = &self.h.doc;
+        self.choisis.retain(|i| doc.objet(*i).is_some());
     }
-    fn supprime(&mut self, i: u32) {
+    fn supprime(&mut self) {
         self.pousse = None;
         self.h.finit();
-        self.h.fait(|d| d.retire(i));
-        self.choisi = None;
+        let l = std::mem::take(&mut self.choisis);
+        self.h.fait(|d| l.iter().for_each(|i| d.retire(*i)));
     }
-    fn duplique(&mut self, i: u32) {
+    fn duplique(&mut self) {
         self.pousse = None;
         self.h.finit();
-        self.choisi = self.h.fait(|d| d.double(i)).or(self.choisi);
+        let l: Vec<u32> = self.objets_choisis().iter().map(|o| o.id).collect();
+        self.choisis = self
+            .h
+            .fait(|d| l.iter().filter_map(|i| d.double(*i)).collect());
+    }
+    fn ordonne(&mut self, devant: bool) {
+        let l = self.objets_choisis();
+        self.h.fait(|d| {
+            d.objets.retain(|o| !l.iter().any(|x| x.id == o.id));
+            let n = if devant { d.objets.len() } else { 0 };
+            d.objets.splice(n..n, l);
+        });
     }
 
     // ------------------------------------------------------------ texte dans l'image
 
     fn edite(&mut self, i: u32, en: Option<Pt>, ui: &Ui) {
         self.h.commence();
-        self.choisi = Some(i);
+        self.choisis = vec![i];
         let mut champ = EtatChamp {
             mouvement: ui.e.temps,
             ..EtatChamp::default()
@@ -539,19 +646,31 @@ impl Editeur {
         };
         if vide {
             self.h.fait(|d| d.retire(e.id));
-            self.choisi = None;
+            self.choisis.clear();
         }
         self.h.finit();
+    }
+    /// Échap : le texte redevient ce qu'il était.
+    fn abandonne_texte(&mut self) {
+        if self.texte.take().is_some() {
+            self.h.abandonne();
+            self.verifie_choix();
+        }
     }
 
     fn frappe_texte(&mut self, ui: &mut Ui) {
         let Some(mut e) = self.texte.take() else {
             return;
         };
-        let fini = ui.touche(Touche::Echap)
-            || ui
-                .prendre_frappe(|f| f.touche == Touche::Entree && f.mods.ctrl)
-                .is_some();
+        if ui.touche(Touche::Echap) {
+            self.texte = Some(e);
+            self.abandonne_texte();
+            return;
+        }
+        // Maj et Entrée vont à la ligne.
+        let fini = ui
+            .prendre_frappe(|f| f.touche == Touche::Entree && !f.mods.maj)
+            .is_some();
         let Some(o) = self.h.doc.objet(e.id).cloned() else {
             return;
         };
@@ -601,11 +720,8 @@ impl Editeur {
 
     /// L'outil dont on voit les réglages : celui de l'objet choisi, sinon celui en main.
     fn sujet(&self) -> Outil {
-        match self
-            .choisi
-            .and_then(|i| self.h.doc.objet(i))
-            .map(|o| &o.corps)
-        {
+        let choisi = self.choisis.last().and_then(|i| self.h.doc.objet(*i));
+        match choisi.map(|o| &o.corps) {
             None => self.main.outil,
             Some(Corps::Fleche { .. }) => Fleche,
             Some(Corps::Rectangle { .. } | Corps::Ellipse { .. } | Corps::Ligne { .. }) => Formes,
@@ -642,53 +758,14 @@ impl Editeur {
                 return;
             }
         }
-        let Some(o) = self.choisi else { return };
+        if self.choisis.is_empty() {
+            return;
+        }
         // Le pas se ferme quand la souris se lève, ou avec la frappe en cours.
         self.h.commence();
-        self.h.doc.modifie(o, |o| match (c, &mut o.corps) {
-            (Choix::Sorte(v), Corps::Rectangle { r, plein, .. } | Corps::Ellipse { r, plein }) => {
-                let (r, plein) = (*r, *plein);
-                o.corps = match v {
-                    Sorte::Rectangle => Corps::Rectangle {
-                        r,
-                        plein,
-                        arrondi: ARRONDI,
-                    },
-                    Sorte::Ellipse => Corps::Ellipse { r, plein },
-                    Sorte::Ligne => Corps::Ligne {
-                        a: r.origine(),
-                        b: pt(r.droite(), r.bas()),
-                    },
-                };
-            }
-            (Choix::Sorte(v), Corps::Ligne { a, b }) if v != Sorte::Ligne => {
-                let r = Rect::de_points(*a, *b);
-                let r = rect(r.x, r.y, r.l.max(12.0), r.h.max(12.0));
-                o.corps = match v {
-                    Sorte::Rectangle => Corps::Rectangle {
-                        r,
-                        plein: false,
-                        arrondi: ARRONDI,
-                    },
-                    _ => Corps::Ellipse { r, plein: false },
-                };
-            }
-            (Choix::Cache(v), Corps::Masque { cache, .. }) => *cache = v,
-            (Choix::Ovale(v), Corps::Projecteur { ovale, .. }) => *ovale = v,
-            (Choix::Style(v), Corps::Texte { style, .. }) => *style = v,
-            (Choix::Taille(v), Corps::Texte { taille, .. }) => *taille = TAILLES_TEXTE[v as usize],
-            (Choix::Taille(v), Corps::Numero { rayon, .. }) => *rayon = RAYONS_NUMERO[v as usize],
-            (Choix::Taille(v), Corps::Masque { force, .. }) => *force = v,
-            (Choix::Taille(v), _) => o.epaisseur = v,
-            (Choix::Couleur(v), _) => o.couleur = v,
-            (Choix::Opacite(v), _) => o.opacite = v,
-            (Choix::Double(v), Corps::Fleche { double, .. }) => *double = v,
-            (Choix::Plein(v), Corps::Rectangle { plein, .. } | Corps::Ellipse { plein, .. }) => {
-                *plein = v
-            }
-            (Choix::Gras(v), Corps::Texte { gras, .. }) => *gras = v,
-            _ => {}
-        });
+        for i in self.choisis.clone() {
+            self.h.doc.modifie(i, |o| applique(o, c));
+        }
     }
 
     fn neuf(&self, corps: Corps) -> Objet {
@@ -821,6 +898,21 @@ impl Editeur {
         if rep.survol {
             self.molette(ui, image, utile);
         }
+        // Le bouton du milieu déplace la vue, comme la barre d'espace.
+        if ui.e.milieu {
+            match (&self.geste, s) {
+                (Geste::Rien, Some(s)) if rep.survol => {
+                    self.geste = Geste::Panne {
+                        centre: self.vision.c,
+                        de: s,
+                    }
+                }
+                (Geste::Panne { .. }, Some(s)) => self.suit(ui, Pt::default(), z, s),
+                _ => {}
+            }
+        } else if matches!(self.geste, Geste::Panne { .. }) && !ui.e.bouton && !rep.fin {
+            self.geste = Geste::Rien;
+        }
         if let Some(p) = p {
             if rep.debut {
                 if main_ {
@@ -847,8 +939,10 @@ impl Editeur {
             if rep.droit && !lit {
                 self.finit_texte();
                 if let Vise::Objet(i) = self.vise_tout(p, z) {
-                    self.choisi = Some(i);
-                    self.ouvert = Ouvert::Objet(Volet::default(), s.unwrap_or_default(), i);
+                    if !self.choisis.contains(&i) {
+                        self.choisis = vec![i];
+                    }
+                    self.ouvert = Ouvert::Objet(Volet::default(), s.unwrap_or_default());
                 }
             }
         }
@@ -966,7 +1060,7 @@ impl Editeur {
 
     fn vise(&self, p: Pt, z: f32) -> Vise {
         if self.texte.is_none() {
-            if let Some(o) = self.choisi.and_then(|i| self.h.doc.objet(i)) {
+            if let Some(o) = self.seule() {
                 let proche = o
                     .poignees()
                     .into_iter()
@@ -1049,14 +1143,14 @@ impl Editeur {
                 return;
             }
             self.finit_texte();
-            self.choisi = None;
+            self.choisis.clear();
             self.geste = Geste::Avale;
             return;
         }
         self.h.finit();
         match vise {
             Vise::Poignee(h) => {
-                let Some(o) = self.choisi.and_then(|i| self.h.doc.objet(i)).cloned() else {
+                let Some(o) = self.seule().cloned() else {
                     return;
                 };
                 let place = o
@@ -1078,7 +1172,7 @@ impl Editeur {
                     self.geste = Geste::Avale;
                     return;
                 }
-                self.choisi = None;
+                self.choisis.clear();
                 self.h.commence();
                 self.geste = Geste::Recadre {
                     avant: self.h.doc.cadre().en_rect(),
@@ -1095,11 +1189,19 @@ impl Editeur {
                     self.geste = Geste::Avale;
                     return;
                 }
-                let deja = self.choisi == Some(i);
-                self.choisi = Some(i);
+                let deja = self.choisis == [i];
+                // Maj ajoute au choix, ou en retire.
+                match self.choisis.iter().position(|x| *x == i) {
+                    Some(n) if ui.e.mods.maj => {
+                        self.choisis.remove(n);
+                    }
+                    None if ui.e.mods.maj => self.choisis.push(i),
+                    None => self.choisis = vec![i],
+                    Some(_) => {}
+                }
                 self.h.commence();
                 self.geste = Geste::Deplace {
-                    avant: o,
+                    avant: self.objets_choisis(),
                     de: p,
                     bouge: false,
                     deja,
@@ -1110,7 +1212,12 @@ impl Editeur {
     }
 
     fn commence_trace(&mut self, ui: &mut Ui, p: Pt) {
-        self.choisi = None;
+        self.choisis.clear();
+        // Hors de l'image, rien ne se crée ; un geste commencé dedans peut finir dehors.
+        if !self.h.doc.cadre().en_rect().contient(p) {
+            self.geste = Geste::Avale;
+            return;
+        }
         match self.main.outil {
             Numero => {
                 self.h.commence();
@@ -1206,7 +1313,7 @@ impl Editeur {
                 };
                 let o = self.neuf(c);
                 let i = self.h.fait(|d| d.ajoute(o));
-                self.choisi = Some(i);
+                self.choisis = vec![i];
                 self.geste = Geste::Trace { objet: i, de };
                 self.suit(ui, p, z, s);
             }
@@ -1276,10 +1383,8 @@ impl Editeur {
                         pt(0.0, d.y)
                     };
                 }
-                let mut o = (**avant).clone();
-                o.deplace(d);
-                let i = o.id;
-                self.h.doc.modifie(i, |x| *x = o);
+                let avant = avant.clone();
+                self.deplace(&avant, d);
             }
             Geste::Tire {
                 avant,
@@ -1403,9 +1508,10 @@ impl Editeur {
             } => {
                 self.h.finit();
                 // Un clic sur un texte déjà choisi, ou avec l'outil Texte, le rouvre.
-                let texte = matches!(avant.corps, Corps::Texte { .. });
+                let [o] = &avant[..] else { return };
+                let texte = matches!(o.corps, Corps::Texte { .. }) && !ui.e.mods.maj;
                 if texte && !bouge && (deja || self.main.outil == Outil::Texte) {
-                    self.edite(avant.id, Some(p), ui);
+                    self.edite(o.id, Some(p), ui);
                 }
             }
             Geste::Gomme { bouge, .. } => {
@@ -1519,7 +1625,7 @@ impl Editeur {
         let repos = matches!(self.geste, Geste::Rien);
         let ecran = |r: Rect| Rect::de_points(vers(r.origine()), vers(pt(r.droite(), r.bas())));
         if let (Vise::Objet(i), true) = (vise, repos && matches!(self.ouvert, Ouvert::Rien)) {
-            if self.choisi != Some(i) {
+            if !self.choisis.contains(&i) {
                 if let Some(o) = self.h.doc.objet(i) {
                     let gomme = self.main.outil == Gomme;
                     let c = if gomme { th.danger } else { th.accent };
@@ -1537,9 +1643,10 @@ impl Editeur {
             }
             return;
         }
-        if let Some(o) = self.choisi.and_then(|i| self.h.doc.objet(i)).cloned() {
+        let seule = self.choisis.len() == 1;
+        for o in self.objets_choisis() {
             let trait_seul = matches!(o.corps, Corps::Fleche { .. } | Corps::Ligne { .. });
-            if !trait_seul {
+            if !trait_seul || !seule {
                 let r = ecran(o.cadre());
                 let r = if matches!(o.corps, Corps::Texte { .. } | Corps::Numero { .. }) {
                     r.gonfle(4.0)
@@ -1549,7 +1656,7 @@ impl Editeur {
                 ui.t.bord(r, 3.0, 3.2, BLANC.alpha(0.55));
                 ui.t.bord(r, 3.0, 1.5, th.accent);
             }
-            if !matches!(self.geste, Geste::Deplace { bouge: true, .. }) {
+            if seule && !matches!(self.geste, Geste::Deplace { bouge: true, .. }) {
                 for (q, h) in o.poignees() {
                     let c = vers(q);
                     let vif = vise == Vise::Poignee(h)
@@ -1641,7 +1748,7 @@ impl Editeur {
             Ouvert::Enregistrer(mut v) => {
                 let l = [
                     Ligne::de(Icone::Dossier, "Enregistrer sous…"),
-                    Ligne::de(Icone::Editer, "Enregistrer en .breezy"),
+                    Ligne::de(Icone::Editer, "Enregistrer en .breezy").pro(!self.pro),
                 ];
                 match v.peindre(
                     ui,
@@ -1650,6 +1757,7 @@ impl Editeur {
                     &l,
                 ) {
                     Some(Issue::Choisi(0)) => self.demande(ui, Sortie::EnregistrerSous),
+                    Some(Issue::Choisi(_)) if !self.pro => ui.dire(Msg::OuvreLicence),
                     Some(Issue::Choisi(_)) => self.demande(ui, Sortie::Breezy),
                     Some(Issue::Ferme) => {}
                     None => self.ouvert = Ouvert::Enregistrer(v),
@@ -1668,7 +1776,7 @@ impl Editeur {
                     None => self.ouvert = Ouvert::Fermer(v),
                 }
             }
-            Ouvert::Objet(mut v, p, i) => {
+            Ouvert::Objet(mut v, p) => {
                 let l = [
                     Ligne::de(Icone::Copier, "Dupliquer"),
                     Ligne::de(Icone::Devant, "Premier plan"),
@@ -1676,20 +1784,63 @@ impl Editeur {
                     Ligne::de(Icone::Supprimer, "Supprimer").danger().filet(),
                 ];
                 match v.peindre(ui, id("menu objet"), super::volet::Ancre::Point(p), &l) {
-                    Some(Issue::Choisi(0)) => self.duplique(i),
-                    Some(Issue::Choisi(3)) => self.supprime(i),
-                    Some(Issue::Choisi(k)) => self.h.fait(|d| {
-                        if let Some(n) = d.objets.iter().position(|o| o.id == i) {
-                            let o = d.objets.remove(n);
-                            d.objets.insert(if k == 1 { d.objets.len() } else { 0 }, o);
-                        }
-                    }),
+                    Some(Issue::Choisi(0)) => self.duplique(),
+                    Some(Issue::Choisi(3)) => self.supprime(),
+                    Some(Issue::Choisi(k)) => self.ordonne(k == 1),
                     Some(Issue::Ferme) => {}
-                    None => self.ouvert = Ouvert::Objet(v, p, i),
+                    None => self.ouvert = Ouvert::Objet(v, p),
                 }
             }
             Ouvert::Couleur(n) => self.nuancier(ui, n),
         }
+    }
+}
+
+/// Un réglage du socle, posé sur une annotation qui le connaît.
+fn applique(o: &mut Objet, c: Choix) {
+    match (c, &mut o.corps) {
+        (Choix::Sorte(v), Corps::Rectangle { r, plein, .. } | Corps::Ellipse { r, plein }) => {
+            let (r, plein) = (*r, *plein);
+            o.corps = match v {
+                Sorte::Rectangle => Corps::Rectangle {
+                    r,
+                    plein,
+                    arrondi: ARRONDI,
+                },
+                Sorte::Ellipse => Corps::Ellipse { r, plein },
+                Sorte::Ligne => Corps::Ligne {
+                    a: r.origine(),
+                    b: pt(r.droite(), r.bas()),
+                },
+            };
+        }
+        (Choix::Sorte(v), Corps::Ligne { a, b }) if v != Sorte::Ligne => {
+            let r = Rect::de_points(*a, *b);
+            let r = rect(r.x, r.y, r.l.max(12.0), r.h.max(12.0));
+            o.corps = match v {
+                Sorte::Rectangle => Corps::Rectangle {
+                    r,
+                    plein: false,
+                    arrondi: ARRONDI,
+                },
+                _ => Corps::Ellipse { r, plein: false },
+            };
+        }
+        (Choix::Cache(v), Corps::Masque { cache, .. }) => *cache = v,
+        (Choix::Ovale(v), Corps::Projecteur { ovale, .. }) => *ovale = v,
+        (Choix::Style(v), Corps::Texte { style, .. }) => *style = v,
+        (Choix::Taille(v), Corps::Texte { taille, .. }) => *taille = TAILLES_TEXTE[v as usize],
+        (Choix::Taille(v), Corps::Numero { rayon, .. }) => *rayon = RAYONS_NUMERO[v as usize],
+        (Choix::Taille(v), Corps::Masque { force, .. }) => *force = v,
+        (Choix::Taille(v), _) => o.epaisseur = v,
+        (Choix::Couleur(v), _) => o.couleur = v,
+        (Choix::Opacite(v), _) => o.opacite = v,
+        (Choix::Double(v), Corps::Fleche { double, .. }) => *double = v,
+        (Choix::Plein(v), Corps::Rectangle { plein, .. } | Corps::Ellipse { plein, .. }) => {
+            *plein = v
+        }
+        (Choix::Gras(v), Corps::Texte { gras, .. }) => *gras = v,
+        _ => {}
     }
 }
 

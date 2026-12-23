@@ -353,6 +353,8 @@ fn conduit(
     let mut crans = 1;
     let mut a_bouge = false;
     let mut arrets = 0;
+    // Sans progrès depuis tant de vues perdues, la page irait et viendrait sans fin.
+    let mut pertes = 0;
     while let Some(m) = moyen {
         if MAIN.load(Ordering::Acquire) {
             break;
@@ -380,6 +382,7 @@ fn conduit(
             Suite::Avance(d) if d > 0 => {
                 a_bouge = true;
                 arrets = 0;
+                pertes = 0;
                 montre(a, k);
                 if a.pleine() {
                     dit(EvDefile::Bout);
@@ -403,7 +406,12 @@ fn conduit(
                 }
             }
             Suite::Perdue => match retrouve(page, vue, a, ordres, m, crans) {
+                Ok(true) if pertes >= 6 => {
+                    dit(EvDefile::Change);
+                    return Ordre::Termine;
+                }
                 Ok(true) => {
+                    pertes += 1;
                     a_bouge = true;
                     crans = (crans / 2).max(1);
                     montre(a, k);

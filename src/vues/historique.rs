@@ -133,7 +133,8 @@ impl Historique {
         let th = ui.th.clone();
         ui.t.remplir(rect(0.0, 0.0, ui.l, ui.h), th.contenu);
         let bas = rect(0.0, HAUT, ui.l, ui.h - HAUT);
-        if self.confirme {
+        let inerte = self.confirme;
+        if inerte {
             ui.inerte_debut();
         }
         if self.lue && self.montrees().next().is_none() {
@@ -141,7 +142,7 @@ impl Historique {
         } else {
             self.grille(ui, bas);
         }
-        if self.confirme {
+        if inerte {
             ui.inerte_fin();
         }
 
@@ -327,6 +328,12 @@ impl Historique {
                 (Some(i), d) => (i as i32 + d).clamp(0, places.len() as i32 - 1) as usize,
             });
         }
+        if ui.touche(Touche::Debut) {
+            vers = Some(0);
+        }
+        if ui.touche(Touche::Fin) {
+            vers = Some(places.len().saturating_sub(1));
+        }
         if let Some(v) = vers.filter(|v| *v < places.len()) {
             self.choisi = Some(nom(v));
             let r = places[v].1;
@@ -348,7 +355,10 @@ impl Historique {
             (ui.touche(Touche::Entree), Geste::Annoter),
             (ui.raccourci('C', false), Geste::Copier),
             (ui.raccourci('S', false), Geste::Enregistrer),
-            (ui.touche(Touche::Suppr), Geste::Supprimer),
+            (
+                ui.touche(Touche::Suppr) || ui.touche(Touche::Retour),
+                Geste::Supprimer,
+            ),
         ] {
             if fait {
                 self.fait(ui, c.clone(), g);

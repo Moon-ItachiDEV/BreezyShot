@@ -144,7 +144,25 @@ impl App {
             Vue::Decompte(Decompte::new(secondes as f32)),
             pose,
         );
-        self.effets.push(Effet::Echap(true));
+    }
+
+    /// Un film ou une page qui défile : l'écran est pris.
+    pub(super) fn occupee(&self) -> bool {
+        self.film.is_some() || self.defile.is_some()
+    }
+    /// Le décompte d'un film court.
+    pub(super) fn film_arme(&self) -> bool {
+        self.film.is_some()
+            && matches!(self.vues.get(&Fen::Film), Some(Vue::Film(p)) if p.phase == Phase::Arme)
+    }
+    /// L'écran a changé ou la session se verrouille : ce qui dure s'arrête là, et se garde.
+    pub(super) fn interrompt(&mut self) {
+        if self.film.is_some() {
+            self.arrete(Fen::Film);
+        }
+        if self.defile.is_some() {
+            self.arrete(Fen::Defilante);
+        }
     }
 
     fn pilule(&mut self) -> Option<&mut Pilule> {
@@ -159,10 +177,9 @@ impl App {
 
     /// Le décompte est fini : on tourne.
     pub(super) fn part_film(&mut self) -> bool {
-        if self.film.is_none() || !matches!(self.pilule().map(|p| p.phase), Some(Phase::Arme)) {
+        if !self.film_arme() {
             return false;
         }
-        self.effets.push(Effet::Echap(false));
         self.ferme(Fen::Decompte);
         self.effets.push(Effet::Film(OrdreFilm::Part));
         true
@@ -212,7 +229,6 @@ impl App {
     pub(super) fn jette_film(&mut self) {
         if self.film.take().is_some() {
             self.effets.push(Effet::Film(OrdreFilm::Jette));
-            self.effets.push(Effet::Echap(false));
             self.ferme(Fen::Decompte);
             self.ferme_contour();
         }
@@ -222,10 +238,8 @@ impl App {
     pub(super) fn echap(&mut self) {
         if self.defile.take().is_some() {
             self.effets.push(Effet::Defile(OrdreDefile::Jette));
-            self.effets.push(Effet::Echap(false));
             self.ferme_contour();
-        } else if self.film.is_some() && matches!(self.pilule().map(|p| p.phase), Some(Phase::Arme))
-        {
+        } else if self.film_arme() {
             self.jette_film();
         } else {
             self.annule();
@@ -292,7 +306,6 @@ impl App {
     }
     fn film_ferme(&mut self) {
         self.film = None;
-        self.effets.push(Effet::Echap(false));
         self.ferme(Fen::Decompte);
         self.ferme_contour();
     }
@@ -313,7 +326,6 @@ impl App {
         ];
         let pose = pose_pres(&e, taille, vue, &places);
         self.ouvre(Fen::Defilante, Vue::Defilante(Defilante::new()), pose);
-        self.effets.push(Effet::Echap(true));
         self.effets.push(Effet::Defile(OrdreDefile::Part {
             zone: r.decale(e.r.x, e.r.y),
             hwnd,
@@ -367,7 +379,6 @@ impl App {
             EvDefile::Bout => {}
             EvDefile::Fini(i) => {
                 self.defile = None;
-                self.effets.push(Effet::Echap(false));
                 self.ferme_contour();
                 match i {
                     Some(i) => self.prise(i, e, None),

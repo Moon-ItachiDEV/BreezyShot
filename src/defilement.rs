@@ -365,12 +365,13 @@ fn exact(x: &Trace, y: &Trace, a: usize, b: usize, fixes: &[bool; CASES], attend
         let (mut bonnes, mut fausses) = (0u32, 0u32);
         for k in (0..n).step_by(pas) {
             let (p, q) = (&x.cases[a + i + k], &y.cases[a + j + k]);
-            let dessin = &x.dessin[a + i + k];
+            let (dx, dy) = (&x.dessin[a + i + k], &y.dessin[a + j + k]);
             let (mut e, mut f) = (0u16, 0u16);
             for c in 0..CASES {
                 let meme = if p[c] == q[c] { u16::MAX } else { 0 };
-                e += meme & dessin[c] & vues[c];
-                f += !meme & vues[c];
+                e += meme & dx[c] & vues[c];
+                // Un fond uni qui change (la ligne sous la souris) ne prouve rien non plus.
+                f += !meme & (dx[c] | dy[c]) & vues[c];
             }
             bonnes += e as u32;
             fausses += f as u32;
@@ -398,7 +399,11 @@ fn exact(x: &Trace, y: &Trace, a: usize, b: usize, fixes: &[bool; CASES], attend
         .filter(|r| (r.0 - m.0).abs() > 3 && r.1 * 4 >= m.1)
         .map(part)
         .fold(0.0, f32::max);
-    if assez(m) && (ici >= 0.66 || ici >= 0.35 && autre <= ici - 0.15) {
+    // Sur peu de lignes communes, des lignes semblables (journal, tableur) se retrouvent par
+    // hasard : le recalage doit alors être presque parfait.
+    let peu = (h as i32 - m.0.abs()) < h as i32 / 4;
+    let franc = ici >= if peu { 0.985 } else { 0.66 };
+    if assez(m) && (franc || !peu && ici >= 0.35 && autre <= ici - 0.15) {
         return Recale::Oui(m.0);
     }
     if l.iter().any(|r| assez(r) && part(r) >= 0.2) {

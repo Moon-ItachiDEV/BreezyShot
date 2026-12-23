@@ -22,7 +22,7 @@ impl Dossiers {
         self.reglages.join("licence.txt")
     }
     pub fn recents(&self) -> PathBuf {
-        self.local.join("Récents")
+        self.local.join("Recents")
     }
     pub fn apercus(&self) -> PathBuf {
         self.local.join("Apercus")
@@ -291,8 +291,30 @@ pub fn essai(nom: &str) -> Dossiers {
     }
 }
 
+/// « 0.10.2 » ; ces nombres se comparent comme des versions.
+pub fn version(t: &str) -> Option<[u32; 3]> {
+    let v: Option<Vec<u32>> = t.trim().split('.').map(|n| n.parse().ok()).collect();
+    v?.try_into().ok()
+}
+
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn les_versions_se_comparent() {
+        assert!(version("0.10.0") > version("0.9.2") && version("1.0.0") > version("0.99.9"));
+        for t in [
+            "",
+            "0.3",
+            "0.3.0.1",
+            "0.3.0-essai",
+            "v0.3.0",
+            "0..1",
+            "a.b.c",
+        ] {
+            assert_eq!(version(t), None, "{t}");
+        }
+    }
+
     use super::*;
 
     #[test]

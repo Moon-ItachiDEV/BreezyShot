@@ -25,6 +25,9 @@ pub struct Hote {
     pub sous: Option<std::path::PathBuf>,
     pub lance: Option<bool>,
     pub echap: bool,
+    pub entree: bool,
+    /// Les images où du texte a été cherché.
+    pub lues: Vec<Image>,
     pub quitte: bool,
     /// Les pixels de l'écran figé arrivent plus tard, comme sur une vraie carte.
     pub tarde: Option<(u32, u8)>,
@@ -73,9 +76,11 @@ impl Hote {
             films: Vec::new(),
             defiles: Vec::new(),
             lecture: Lecture::default(),
+            lues: Vec::new(),
             sous: None,
             lance: None,
             echap: false,
+            entree: false,
             quitte: false,
             tarde: None,
             tardif: false,
@@ -158,7 +163,7 @@ impl Hote {
                 self.app.recoit(Ev::Copie(p, Ok(())));
             }
             Effet::Son => self.sons += 1,
-            Effet::Echap(v) => self.echap = v,
+            Effet::Globales { echap, entree } => (self.echap, self.entree) = (echap, entree),
             Effet::Quitte => self.quitte = true,
             Effet::Glisse(p, c, _) => {
                 self.glisses.push(c);
@@ -167,7 +172,8 @@ impl Hote {
             Effet::Ouvrir(t) => self.ouverts.push(t),
             Effet::Film(o) => self.films.push(o),
             Effet::Defile(o) => self.defiles.push(o),
-            Effet::Lit(j, _) => {
+            Effet::Lit(j, i) => {
+                self.lues.push(i);
                 let l = self.lecture.clone();
                 self.app.recoit(Ev::Lu(j, Ok(l)));
             }

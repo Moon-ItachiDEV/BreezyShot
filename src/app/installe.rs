@@ -37,13 +37,43 @@ impl App {
             return;
         }
         let retire = v.retire;
-        if !retire {
-            v.etat = Etat::Marche { fait: 0, total: 0 };
-        }
+        v.etat = Etat::Marche { fait: 0, total: 0 };
         self.effets.push(Effet::Installe { retire });
     }
 
+    /// La croix, Échap. Ce qui est commencé se finit, ce qui est posé se lance.
+    pub(super) fn ferme_installateur(&mut self) {
+        let Some(v) = self.vue_installateur() else {
+            return;
+        };
+        match (&v.etat, v.retire) {
+            (Etat::Fini, false) => self.installateur_fini(false),
+            (Etat::Marche { .. }, retire) => {
+                self.pose_cachee = true;
+                self.retire = retire;
+                self.ferme(Fen::Installateur);
+            }
+            _ => self.ferme(Fen::Installateur),
+        }
+    }
+
     pub(super) fn installation_dit(&mut self, e: EvInstallation) {
+        if self.pose_cachee {
+            match &e {
+                EvInstallation::Avance { .. } => return,
+                EvInstallation::Finie => {
+                    if !self.retire {
+                        self.effets.push(Effet::Lance { capture: false });
+                    }
+                    return self.effets.push(Effet::Quitte);
+                }
+                // Un échec se montre : la fenêtre revient le dire.
+                EvInstallation::Ratee(_) => {
+                    self.pose_cachee = false;
+                    self.ouvre_installateur(self.retire);
+                }
+            }
+        }
         let Some(v) = self.vue_installateur() else {
             return;
         };
@@ -90,10 +120,11 @@ impl App {
 
     /// Plus rien à montrer : l'installateur s'arrête.
     pub(super) fn installateur_ferme(&mut self) {
-        if !self
-            .vues
-            .keys()
-            .any(|f| matches!(f, Fen::Installateur | Fen::Envol))
+        if !self.pose_cachee
+            && !self
+                .vues
+                .keys()
+                .any(|f| matches!(f, Fen::Installateur | Fen::Envol))
         {
             self.effets.push(Effet::Quitte);
         }

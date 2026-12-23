@@ -79,7 +79,9 @@ impl Barre {
     pub fn peindre(&mut self, ui: &mut Ui) {
         let t = ui.e.temps;
         let p = self.presence.joue(ui);
-        if self.presence.part() {
+        // Un clic de cette passe peut la faire partir : ce qui s'ouvre ici se ferme en bas.
+        let inerte = self.presence.part();
+        if inerte {
             ui.inerte_debut();
         }
         if ui.touche(Touche::Echap) {
@@ -255,7 +257,7 @@ impl Barre {
         }
         ui.t.retire();
         ui.t.fin_groupe();
-        if self.presence.part() {
+        if inerte {
             ui.inerte_fin();
         }
     }

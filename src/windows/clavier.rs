@@ -8,6 +8,7 @@ use crate::ui::{Frappe, Mods, Touche};
 use std::cell::Cell;
 use std::sync::atomic::{AtomicBool, AtomicU8, Ordering};
 use windows::Win32::Foundation::{HWND, LPARAM, LRESULT, WPARAM};
+use windows::Win32::System::Threading::GetCurrentThreadId;
 use windows::Win32::UI::Input::KeyboardAndMouse::*;
 use windows::Win32::UI::WindowsAndMessaging::*;
 
@@ -33,6 +34,18 @@ pub fn touche(v: VIRTUAL_KEY) -> Touche {
         VIRTUAL_KEY(c @ 0x60..=0x69) => Touche::Car((b'0' + (c - 0x60) as u8) as char),
         VIRTUAL_KEY(c @ 0x70..=0x87) => Touche::F((c - 0x6F) as u8),
         VIRTUAL_KEY(c) => Touche::Autre(c as u32),
+    }
+}
+
+/// Avec Ctrl, « + » et « - » valent ce qui est écrit dessus : « - » est sur le 6 d'un AZERTY.
+pub fn tapee(v: VIRTUAL_KEY, m: Mods) -> Touche {
+    let ecrit = || unsafe { MapVirtualKeyW(v.0 as u32, MAPVK_VK_TO_CHAR) } & 0xFFFF;
+    match v {
+        _ if !m.ctrl || m.alt => touche(v),
+        VK_ADD | VK_OEM_PLUS => Touche::Car('+'),
+        VK_SUBTRACT | VK_OEM_MINUS => Touche::Car('-'),
+        _ if !m.maj && ecrit() == '-' as u32 => Touche::Car('-'),
+        _ => touche(v),
     }
 }
 
@@ -76,6 +89,7 @@ pub fn mods() -> Mods {
 
 pub const ID_ECHAP: i32 = 100;
 pub const ID_IMPR: i32 = 101;
+pub const ID_ENTREE: i32 = 102;
 
 fn mods_win(m: Mods) -> HOT_KEY_MODIFIERS {
     let mut r = MOD_NOREPEAT;
@@ -118,11 +132,14 @@ pub fn action(id: i32) -> Option<Action> {
     Action::AVEC_RACCOURCI.get((id - 1) as usize).copied()
 }
 
-pub fn echap(h: HWND, oui: bool) {
-    unsafe {
-        let _ = UnregisterHotKey(Some(h), ID_ECHAP);
-        if oui {
-            let _ = RegisterHotKey(Some(h), ID_ECHAP, MOD_NOREPEAT, VK_ESCAPE.0 as u32);
+/// Échap et Entrée, prises où que soit le clavier, le temps d'un décompte ou d'un défilement.
+pub fn globales(h: HWND, echap: bool, entree: bool) {
+    for (i, v, oui) in [(ID_ECHAP, VK_ESCAPE, echap), (ID_ENTREE, VK_RETURN, entree)] {
+        unsafe {
+            let _ = UnregisterHotKey(Some(h), i);
+            if oui {
+                let _ = RegisterHotKey(Some(h), i, MOD_NOREPEAT, v.0 as u32);
+            }
         }
     }
 }
@@ -138,9 +155,12 @@ pub fn impr_ecran(h: HWND, oui: bool) -> bool {
 /// Win + Maj + S est à nous (action par son rang), ou une saisie de raccourci est en cours.
 static WIN_MAJ_S: AtomicU8 = AtomicU8::new(0);
 static SAISIE: AtomicBool = AtomicBool::new(false);
+/// Win avalée pendant une saisie : Windows la croit relevée.
+static WIN_TENUE: AtomicBool = AtomicBool::new(false);
 
 thread_local! {
-    static CROCHET: Cell<Option<HHOOK>> = const { Cell::new(None) };
+    /// Le fil du crochet : l'interface peut attendre, le clavier de Windows jamais.
+    static CROCHET: Cell<Option<u32>> = const { Cell::new(None) };
     /// La touche S avalée à l'appui l'est aussi au relâchement.
     static AVALEE: Cell<bool> = const { Cell::new(false) };
 }
@@ -169,28 +189,39 @@ pub fn win_maj_s(a: Option<Action>) -> bool {
 }
 pub fn saisie(oui: bool) -> bool {
     SAISIE.store(oui, Ordering::Relaxed);
+    WIN_TENUE.store(false, Ordering::Relaxed);
     ajuste()
 }
 
 /// Le crochet n'existe que tant qu'il sert.
 fn ajuste() -> bool {
     let voulu = WIN_MAJ_S.load(Ordering::Relaxed) != 0 || SAISIE.load(Ordering::Relaxed);
-    CROCHET.with(|c| unsafe {
-        match (voulu, c.get()) {
-            (true, None) => match SetWindowsHookExW(WH_KEYBOARD_LL, Some(crochet), None, 0) {
-                Ok(h) => {
-                    c.set(Some(h));
-                    true
-                }
-                Err(_) => false,
-            },
-            (false, Some(h)) => {
-                c.set(None);
-                UnhookWindowsHookEx(h).is_ok()
-            }
-            _ => true,
+    CROCHET.with(|c| match (voulu, c.get()) {
+        (true, None) => {
+            c.set(ecoute());
+            c.get().is_some()
         }
+        (false, Some(fil)) => {
+            c.set(None);
+            unsafe { PostThreadMessageW(fil, WM_QUIT, WPARAM(0), LPARAM(0)) }.is_ok()
+        }
+        _ => true,
     })
+}
+
+fn ecoute() -> Option<u32> {
+    let (pret, fil) = std::sync::mpsc::channel();
+    std::thread::spawn(move || unsafe {
+        let h = SetWindowsHookExW(WH_KEYBOARD_LL, Some(crochet), None, 0);
+        let mut m = MSG::default();
+        // La file de messages existe avant que l'on nous parle.
+        let _ = PeekMessageW(&mut m, None, 0, 0, PM_NOREMOVE);
+        let _ = pret.send(h.is_ok().then(|| GetCurrentThreadId()));
+        let Ok(h) = h else { return };
+        while GetMessageW(&mut m, None, 0, 0).0 > 0 {}
+        let _ = UnhookWindowsHookEx(h);
+    });
+    fil.recv().ok().flatten()
 }
 
 unsafe extern "system" fn crochet(n: i32, w: WPARAM, l: LPARAM) -> LRESULT {
@@ -216,7 +247,11 @@ unsafe extern "system" fn crochet(n: i32, w: WPARAM, l: LPARAM) -> LRESULT {
                 | VK_LWIN
                 | VK_RWIN
         );
+        if matches!(vk, VK_LWIN | VK_RWIN) {
+            WIN_TENUE.store(bas, Ordering::Relaxed);
+        }
         if bas {
+            let win = win || WIN_TENUE.load(Ordering::Relaxed);
             let altgr = t(VK_RMENU) && t(VK_LCONTROL) && !t(VK_RCONTROL);
             let mods = Mods {
                 ctrl: t(VK_CONTROL) && !altgr,

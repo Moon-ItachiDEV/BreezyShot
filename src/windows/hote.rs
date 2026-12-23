@@ -1,12 +1,12 @@
 //! La boucle : range ce qui arrive de Windows, le donne à l'app, exécute ce qu'elle demande,
 //! et dessine les fenêtres qui ont changé, au rythme de l'écran.
 
-use super::clavier::{self, ID_ECHAP, ID_IMPR};
+use super::clavier::{self, ID_ECHAP, ID_ENTREE, ID_IMPR};
 use super::defile::Defile;
 use super::ecriture::Ecriture;
 use super::fenetre::{self, Arrivee, Fenetre};
 use super::film::{self, Film};
-use super::gpu::{Gpu, Surface};
+use super::gpu::Gpu;
 use super::peintre::Peintre;
 use super::*;
 use crate::app::{
@@ -26,9 +26,12 @@ use windows::Win32::System::DataExchange::COPYDATASTRUCT;
 use windows::Win32::System::LibraryLoader::GetModuleHandleW;
 use windows::Win32::System::Memory::SetProcessWorkingSetSizeEx;
 use windows::Win32::System::Ole::OleInitialize;
+use windows::Win32::System::RemoteDesktop::{
+    WTSRegisterSessionNotification, NOTIFY_FOR_THIS_SESSION,
+};
 use windows::Win32::System::Threading::{CreateMutexW, GetCurrentProcess};
 use windows::Win32::UI::Accessibility::{HCF_HIGHCONTRASTON, HIGHCONTRASTW};
-use windows::Win32::UI::Input::KeyboardAndMouse::{VK_LBUTTON, VK_SPACE};
+use windows::Win32::UI::Input::KeyboardAndMouse::{VK_LBUTTON, VK_MBUTTON, VK_SPACE};
 use windows::Win32::UI::WindowsAndMessaging::*;
 
 /// Ce que la procédure des fenêtres lit sans déranger l'app.
@@ -201,7 +204,6 @@ struct Hote {
     debut: Instant,
     recue: Instant,
     cadence: Arc<Cadence>,
-    echap: bool,
     film: Option<Film>,
     defile: Option<Defile>,
 }
@@ -334,7 +336,6 @@ pub fn vit(role: Role, demande: Demande) -> Res<()> {
             debut: Instant::now(),
             recue: Instant::now(),
             cadence,
-            echap: false,
             film: None,
             defile: None,
         };
@@ -352,6 +353,8 @@ pub fn vit(role: Role, demande: Demande) -> Res<()> {
         HOTE.with(|x| *x.borrow_mut() = Some(h));
         if role == Role::App {
             icone::pose(centre);
+            // Un film s'arrête quand la session se verrouille.
+            let _ = WTSRegisterSessionNotification(centre, NOTIFY_FOR_THIS_SESSION);
             interne(Interne::Demande(demande));
         }
         tourne();
@@ -398,6 +401,7 @@ unsafe extern "system" fn procedure(h: HWND, m: u32, w: WPARAM, l: LPARAM) -> LR
             let i = w.0 as i32;
             match i {
                 ID_ECHAP => interne(Interne::Ev(Ev::Echap)),
+                ID_ENTREE => interne(Interne::Ev(Ev::Entree)),
                 ID_IMPR => interne(Interne::Ev(Ev::ToucheImpr)),
                 i => {
                     if let Some(a) = clavier::action(i) {
@@ -415,11 +419,7 @@ unsafe extern "system" fn procedure(h: HWND, m: u32, w: WPARAM, l: LPARAM) -> LR
             );
             // Clic gauche ou clavier : 0x400 et 0x401 ; clic droit : menu contextuel.
             if e == 0x400 || e == 0x401 || e == WM_CONTEXTMENU {
-                interne(Interne::Ev(Ev::Icone {
-                    x,
-                    y,
-                    droit: e == WM_CONTEXTMENU,
-                }));
+                interne(Interne::Ev(Ev::Icone { x, y }));
                 tourne();
             }
         }
@@ -435,6 +435,10 @@ unsafe extern "system" fn procedure(h: HWND, m: u32, w: WPARAM, l: LPARAM) -> LR
             }
             return LRESULT(1);
         }
+        WM_WTSSESSION_CHANGE if w.0 as u32 == WTS_SESSION_LOCK => {
+            interne(Interne::Ev(Ev::Verrouillee));
+            tourne();
+        }
         WM_DISPLAYCHANGE | WM_DPICHANGED => {
             interne(Interne::Ev(Ev::Ecrans(gel::ecrans())));
         }
@@ -443,11 +447,17 @@ unsafe extern "system" fn procedure(h: HWND, m: u32, w: WPARAM, l: LPARAM) -> LR
             interne(Interne::Ev(Ev::Ecrans(gel::ecrans())));
         }
         WM_QUERYENDSESSION => return LRESULT(1),
-        WM_ENDSESSION if w.0 != 0 => {
+        m if m == WM_ENDSESSION && w.0 != 0
+            || m == WM_POWERBROADCAST && w.0 == PBT_APMSUSPEND as usize =>
+        {
             // La session se ferme : un film en cours est d'abord terminé.
             let f = HOTE.with(|x| {
                 let mut x = x.try_borrow_mut().ok()?;
-                x.as_mut().and_then(|x| x.film.take())
+                let x = x.as_mut()?;
+                if m == WM_ENDSESSION {
+                    x.app.solde();
+                }
+                x.film.take()
             });
             drop(f);
         }
@@ -533,7 +543,7 @@ impl Hote {
                 self.recue = Instant::now();
                 self.app.pointeur = gel::pointeur();
                 match d {
-                    Demande::Ouvre => self.app.recoit(Ev::Action(Action::Barre)),
+                    Demande::Ouvre => self.app.recoit(Ev::Relance),
                     Demande::Capture(a) => self.app.recoit(Ev::Action(a)),
                     Demande::Fichier(p) => self.app.recoit(Ev::Ouvre(p)),
                     Demande::Quitte => self.app.recoit(Ev::Action(Action::Quitter)),
@@ -550,6 +560,7 @@ impl Hote {
         Entrees {
             souris: w.and_then(|w| w.souris),
             bouton: w.is_some_and(|w| w.bouton),
+            milieu: w.is_some_and(|w| w.milieu) && clavier::tenue(VK_MBUTTON),
             mods: clavier::mods(),
             espace: clavier::tenue(VK_SPACE),
             actif: w.is_some_and(|w| unsafe { GetForegroundWindow() } == w.hwnd),
@@ -601,7 +612,7 @@ impl Hote {
                     return;
                 }
                 if !appui && !relache && !droit {
-                    let trace = w.bouton;
+                    let trace = w.bouton || w.milieu;
                     self.app.sales.insert(f);
                     if trace {
                         let e = self.entrees(f);
@@ -619,6 +630,11 @@ impl Hote {
                     droit,
                     ..self.entrees(f)
                 };
+                self.passe(f, e);
+            }
+            Arrivee::Milieu(en, tenu) => {
+                (w.souris, w.milieu) = (Some(en), tenu);
+                let e = self.entrees(f);
                 self.passe(f, e);
             }
             Arrivee::Molette(m) => {
@@ -767,7 +783,11 @@ impl Hote {
         }
         if let Err(e) = r {
             crate::journal::note(&format!("dessin {f:?} {:08x}", e.code().0));
-            self.refait_carte();
+            if self.gpu.perdue() {
+                self.refait_carte();
+                // Les écrans figés étaient sur l'ancienne carte.
+                self.app.annule();
+            }
         }
         self.peintre.range(240);
     }
@@ -779,8 +799,8 @@ impl Hote {
         self.gpu = g;
         self.peintre = p;
         for (f, w) in &mut self.fenetres {
-            if let Ok(s) = Surface::new(&self.gpu, w.hwnd, w.pose.r.l as u32, w.pose.r.h as u32) {
-                w.surface = s;
+            let (l, h) = (w.pose.r.l as u32, w.pose.r.h as u32);
+            if w.surface.refait(&self.gpu, w.hwnd, l, h).is_ok() {
                 w.rendu = 0.0;
                 self.app.sales.insert(*f);
             }
@@ -839,6 +859,9 @@ impl Hote {
                     ..Etat::default()
                 };
                 ETATS.with(|x| x.borrow_mut().insert(f, e));
+                if self.gpu.perdue() {
+                    self.refait_carte();
+                }
                 match Fenetre::new(&self.gpu, f, pose, None) {
                     Ok(w) => {
                         self.fenetres.insert(f, w);
@@ -911,6 +934,9 @@ impl Hote {
                 pointeur,
                 icones,
             } => {
+                if !self.gpu.a_jour() {
+                    self.refait_carte();
+                }
                 let ecrans = self
                     .app
                     .ecrans
@@ -943,12 +969,7 @@ impl Hote {
                     }
                 });
             }
-            Effet::Echap(oui) => {
-                if self.echap != oui {
-                    self.echap = oui;
-                    clavier::echap(self.centre, oui);
-                }
-            }
+            Effet::Globales { echap, entree } => clavier::globales(self.centre, echap, entree),
             Effet::Son => son::goutte(),
             Effet::Copie(pour, c) => {
                 std::thread::spawn(move || match copie::prepare(&c) {
@@ -1093,14 +1114,8 @@ impl Hote {
 
     /// Plus rien à l'écran : la mémoire retourne à Windows.
     fn repose(&mut self) {
-        let f = std::env::var("BREEZYSHOT_REPOS").unwrap_or("ctw".into());
-        if f.contains('c') {
-            self.peintre.range(0);
-        }
-        self.gpu.repose(f.contains('c'), f.contains('t'));
-        if !f.contains('w') {
-            return;
-        }
+        self.peintre.range(0);
+        self.gpu.repose();
         unsafe {
             let _ = SetProcessWorkingSetSizeEx(
                 GetCurrentProcess(),
@@ -1112,11 +1127,12 @@ impl Hote {
     }
 }
 
-/// Ouvre un fichier ou un lien dans son application.
+/// Ouvre un fichier ou un lien dans son application, sans retenir l'interface.
 fn ouvre(t: &str) {
     use windows::Win32::UI::Shell::ShellExecuteW;
     let t = large(t);
-    unsafe {
+    std::thread::spawn(move || unsafe {
+        let _ = OleInitialize(None);
         ShellExecuteW(
             None,
             w!("open"),
@@ -1125,7 +1141,7 @@ fn ouvre(t: &str) {
             None,
             SW_SHOWNORMAL,
         );
-    }
+    });
 }
 
 /// Montre un fichier choisi dans son dossier.

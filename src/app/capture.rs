@@ -92,7 +92,6 @@ impl App {
             return;
         }
         if let Etape::Attend(a) = self.etape {
-            self.effets.push(Effet::Echap(false));
             self.ferme(Fen::Decompte);
             self.fige(a);
         }
@@ -356,6 +355,4 @@ impl App {
             }
         }
     }
-
-    pub(super) fn voile_ferme(&mut self) {}
 }

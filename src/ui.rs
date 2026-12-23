@@ -86,6 +86,8 @@ pub struct Entrees {
     pub relache: bool,
     pub double: bool,
     pub droit: bool,
+    /// Bouton du milieu tenu.
+    pub milieu: bool,
     pub molette: Pt,
     pub frappes: Vec<Frappe>,
     pub saisie: String,
@@ -145,6 +147,11 @@ pub struct Memoire {
 impl Memoire {
     pub fn new() -> Memoire {
         Memoire::default()
+    }
+    /// Où était cette zone à la dernière passe.
+    #[cfg(test)]
+    pub fn place(&self, i: Id) -> Option<Rect> {
+        self.zones.iter().find(|z| z.id == i).map(|z| z.r)
     }
 }
 
@@ -315,6 +322,13 @@ impl<'a> Ui<'a> {
         } else {
             self.zones.iter().map(|z| z.r).collect()
         };
+        // Deux zones du même nom répondraient au même clic.
+        if cfg!(debug_assertions) {
+            for (i, z) in self.zones.iter().enumerate() {
+                let double = self.zones[..i].iter().find(|x| x.id == z.id);
+                debug_assert!(double.is_none(), "zones jumelles : {double:?} et {z:?}");
+            }
+        }
         m.zones = self.zones;
         m.focusables = self.focusables;
         m.canaux.retain(|_, c| c.1 == p);
@@ -489,11 +503,12 @@ impl<'a> Ui<'a> {
         self.prendre_frappe(|f| f.touche == t && !f.mods.ctrl && !f.mods.alt)
             .is_some()
     }
+    /// Une touche tenue ne répète que ce qui s'y prête : ni copie, ni enregistrement en rafale.
     pub fn raccourci(&mut self, c: char, maj: bool) -> bool {
         self.prendre_frappe(|f| {
             f.touche == Touche::Car(c) && f.mods.ctrl && f.mods.maj == maj && !f.mods.alt
         })
-        .is_some()
+        .is_some_and(|f| !f.repete || matches!(c, 'Z' | 'Y' | '+' | '-'))
     }
 
     // ------------------------------------------------------------ mouvement

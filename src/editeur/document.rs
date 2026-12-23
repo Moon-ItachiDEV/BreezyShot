@@ -752,6 +752,10 @@ impl Document {
             suivant: 1,
         }
     }
+    /// Le même dessin ; combien d'annotations ont existé ne compte pas.
+    pub fn pareil(&self, b: &Document) -> bool {
+        (&self.objets, self.recadrage, self.fond) == (&b.objets, b.recadrage, b.fond)
+    }
     pub fn vierge(&self) -> bool {
         self.objets.is_empty() && self.recadrage.is_none() && self.fond.is_none()
     }

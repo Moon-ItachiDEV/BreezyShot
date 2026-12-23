@@ -424,16 +424,17 @@ fn main() {
             let c = |i, p: &Pixels| {
                 vignettes::Carte::new(i, vignettes::reduite(p, 2.0, false).partage(), 6, false)
             };
-            vue.ajoute(c(1, &haute), 0.0);
+            vue.ajoute(c(1, &haute), 880.0, 0.0);
             vue.ajoute(
                 if n == 1 {
                     c(2, &fine).film("0:42".into())
                 } else {
                     c(2, &fine)
                 },
+                880.0,
                 0.0,
             );
-            vue.ajoute(c(3, &large), 0.0);
+            vue.ajoute(c(3, &large), 880.0, 0.0);
             if n == 0 {
                 b.e.souris = Some(pt(200.0, 540.0));
             }
@@ -888,6 +889,57 @@ fn main() {
         }
         planche("installateur", &v, 2);
     }
+    // Tout ce qui tient encore dans la plus petite fenêtre permise.
+    if veut("petit") {
+        use breezyshot::editeur::document::*;
+        use breezyshot::vues::{editeur, reglages};
+        let mut v = Vec::new();
+        for (n, rub) in reglages::Rubrique::TOUTES.into_iter().enumerate() {
+            let mut b = Banc::new(n % 2 == 1);
+            b.k = 1.5;
+            let mut r = breezyshot::modele::reglages::Reglages::default();
+            r.enregistrer = true;
+            let e = reglages::Etat {
+                r,
+                pro: true,
+                dossier: "Images › BreezyShot".into(),
+                film_dossier: Some("Vidéos › Démos".into()),
+                impr_ecran: Some(Action::Zone),
+                demarrage: true,
+                pris: vec![Action::Gif, Action::Texte],
+            };
+            let mut vue = reglages::Reglages::new(e, rub);
+            let p = b.joue(reglages::MINIMUM, 0.9, &mut |u| vue.peindre(u));
+            v.push(b.image(&p, reglages::MINIMUM, None));
+        }
+        for n in 0..2 {
+            let mut b = Banc::new(n == 1);
+            b.k = 1.5;
+            let bu = bureau(1400, 800, 1.0, false);
+            let mut doc = Document::new(bu.l, bu.h);
+            for x in [200.0, 700.0] {
+                doc.ajoute(Objet::new(
+                    Corps::Rectangle {
+                        r: rect(x, 190.0, 380.0, 220.0),
+                        plein: false,
+                        arrondi: 6.0,
+                    },
+                    hex(0xE5484D),
+                    1,
+                    1.0,
+                ));
+            }
+            let mut vue = editeur::Editeur::new(bu, Some(doc), 0, Default::default(), true);
+            let mut f = |u: &mut Ui| vue.peindre(u);
+            b.joue(editeur::MINIMUM, 0.4, &mut f);
+            b.e.mods.ctrl = true;
+            b.tape(editeur::MINIMUM, Touche::Car('A'), &mut f);
+            b.e.mods.ctrl = false;
+            let p = b.joue(editeur::MINIMUM, 0.6, &mut f);
+            v.push(b.image(&p, editeur::MINIMUM, None));
+        }
+        planche("petit", &v, 3);
+    }
     if veut("editeur2") {
         use breezyshot::editeur::document::*;
         use breezyshot::vues::editeur::*;
@@ -959,7 +1011,9 @@ fn main() {
                     b.joue(t, 0.2, &mut f);
                     b.clique(t, pt(380.0, 400.0), &mut f);
                     b.ecrit(t, "Bonjour", &mut f);
+                    b.e.mods.maj = true;
                     b.tape(t, Touche::Entree, &mut f);
+                    b.e.mods.maj = false;
                     b.ecrit(t, "à toutes et à tous", &mut f);
                     b.e.mods.maj = true;
                     for _ in 0..4 {

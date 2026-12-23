@@ -30,7 +30,7 @@ pub struct Annonce {
     /// La couleur copiée par la pipette.
     pub couleur: Option<Couleur>,
     /// Un bouton à droite : ouvrir le lien lu, réessayer.
-    pub suite: Option<(&'static str, Suivant)>,
+    pub suite: Option<(String, Suivant)>,
 }
 
 pub struct Bandeau {
@@ -96,7 +96,7 @@ impl Bandeau {
                 let bouton = a
                     .suite
                     .as_ref()
-                    .map(|s| ui.largeur_bouton(s.0, false) + 6.0)
+                    .map(|s| ui.largeur_bouton(&s.0, false) + 6.0)
                     .unwrap_or(0.0);
                 (rect(0.0, 0.0, l_texte + 60.0 + bouton, 44.0), None)
             }

@@ -165,11 +165,16 @@ impl App {
                     return self.refuse(Cle::Licence, "Réglages non enregistrés");
                 }
                 self.licence = Some(l);
+                self.licence_change();
             }
             Reglage::Retirer => {
-                let _ = std::fs::remove_file(self.dossiers.fichier_licence());
+                let f = self.dossiers.fichier_licence();
+                if f.exists() && std::fs::remove_file(f).is_err() {
+                    return self.refuse(Cle::Licence, "Réglages non enregistrés");
+                }
                 self.licence = None;
                 self.ferme(Fen::Historique);
+                self.licence_change();
             }
         }
         // Une capture doit toujours aller quelque part.
@@ -188,6 +193,16 @@ impl App {
             return self.refuse(c, UNE_SORTIE);
         }
         self.applique_reglages();
+    }
+
+    /// Les fenêtres ouvertes montrent ou cachent ce que la licence ouvre.
+    fn licence_change(&mut self) {
+        let pro = self.pro();
+        if let Some(Vue::Editeur(v)) = self.vues.get_mut(&Fen::Editeur) {
+            v.pro = pro;
+            self.sales.insert(Fen::Editeur);
+        }
+        self.ferme(Fen::Barre);
     }
 
     /// Garde les réglages et montre leur nouvel état.
@@ -228,6 +243,11 @@ impl App {
         use crate::ui::Touche;
         match f.touche {
             Touche::Echap if nue => return fini(self),
+            // Ctrl, Maj, Alt ou Win seules : la touche vient ensuite.
+            Touche::Autre(0) => {
+                self.sales.insert(Fen::Reglages);
+                return;
+            }
             Touche::Suppr | Touche::Retour if nue => {
                 fini(self);
                 return self.regle(Reglage::Raccourci(a, None));

@@ -16,7 +16,7 @@ use crate::modele::temps::{self, Date};
 use crate::ui::{id, Curseur, Id, Touche, Ui};
 
 pub const TAILLE: (f32, f32) = (820.0, 580.0);
-pub const MINIMUM: (f32, f32) = (680.0, 440.0);
+pub const MINIMUM: (f32, f32) = (760.0, 440.0);
 const PANNEAU: f32 = 216.0;
 const MARGE: f32 = 30.0;
 const RANG: f32 = 54.0;
@@ -33,7 +33,7 @@ pub enum Rubrique {
 }
 
 impl Rubrique {
-    const TOUTES: [Rubrique; 6] = [
+    pub const TOUTES: [Rubrique; 6] = [
         Rubrique::Capture,
         Rubrique::Apres,
         Rubrique::Enregistrement,
@@ -147,7 +147,8 @@ fn rangee(cle: Cle, nom: &'static str, controle: Controle) -> Rangee {
 }
 
 enum Ouvert {
-    Inserer,
+    /// Et le champ où écrire.
+    Inserer(Id),
     Impr,
     WinMajS,
 }
@@ -677,7 +678,8 @@ impl Reglages {
                 let i = id((k, "inserer"));
                 let rep = ui.bouton_icone_si(i, plus, Icone::Plus, 16.0, Genre::Discret, true);
                 if rep.clic {
-                    self.ouvert = Some((Ouvert::Inserer, Volet::default(), ui.en_fenetre(plus)));
+                    let o = Ouvert::Inserer(k);
+                    self.ouvert = Some((o, Volet::default(), ui.en_fenetre(plus)));
                 }
                 ui.bulle(i, rep.survol, plus, "Insérer", true);
                 let apercu = format!(
@@ -906,7 +908,7 @@ impl Reglages {
         };
         let cle = id("liste des réglages");
         match quoi {
-            Ouvert::Inserer => {
+            Ouvert::Inserer(champ) => {
                 let l = [
                     Ligne {
                         texte: "Date".into(),
@@ -919,7 +921,15 @@ impl Reglages {
                 ];
                 match v.peindre(ui, cle, Ancre::Droite(r), &l) {
                     Some(Issue::Choisi(n)) => {
-                        self.nom.push_str(["{date}", "{heure}"][n]);
+                        // Là où est le curseur, à la place de ce qui est choisi.
+                        let mot = ["{date}", "{heure}"][n];
+                        let e = ui.m.champs.entry(champ).or_default();
+                        let (a, b) = (e.curseur.min(e.ancre), e.curseur.max(e.ancre));
+                        if self.nom.get(a..b).is_some() {
+                            self.nom.replace_range(a..b, mot);
+                            e.curseur = a + mot.len();
+                            e.ancre = e.curseur;
+                        }
                         self.refus = None;
                         ui.dire(Msg::Regle(Reglage::Nom(self.nom.clone())));
                     }
@@ -939,7 +949,7 @@ impl Reglages {
                     .chain(
                         Action::AVEC_RACCOURCI
                             .into_iter()
-                            .filter(|a| *a != Action::Historique && (pro || !a.pro()))
+                            .filter(|a| pro || !a.pro())
                             .map(Some),
                     )
                     .collect();
@@ -952,8 +962,8 @@ impl Reglages {
                             .unwrap_or("Outil Capture de Windows")
                             .into(),
                         coche: *a == actuel,
-                        danger: false,
                         filet: *a == Some(Action::Barre),
+                        ..Ligne::default()
                     })
                     .collect();
                 match v.peindre(ui, cle, Ancre::Droite(r), &l) {

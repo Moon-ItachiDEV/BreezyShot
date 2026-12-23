@@ -29,7 +29,9 @@ use windows::Win32::UI::WindowsAndMessaging::*;
 const SECONDE: i64 = 10_000_000;
 /// Un paquet de son arrive un peu après avoir été joué.
 const RETARD_SON: i64 = SECONDE / 8;
+/// Au-delà, l'enregistrement s'arrête de lui-même.
 const GIF_MAX: i64 = 60 * SECONDE;
+const VIDEO_LONGUE: i64 = 60 * GIF_MAX;
 /// Le codeur H.264 ne va pas plus loin.
 const VIDEO_MAX: (u32, u32) = (4096, 2304);
 const GIF_COTE_MAX: u32 = 1920;
@@ -206,6 +208,8 @@ fn tourne(d: &DemandeFilm, dossier: &Path, nom: &str, ordres: &Receiver<OrdreFil
     unsafe {
         let _ = CoInitializeEx(None, COINIT_MULTITHREADED);
         let _ = SetThreadPriority(GetCurrentThread(), THREAD_PRIORITY_ABOVE_NORMAL);
+        use windows::Win32::System::Power::*;
+        SetThreadExecutionState(ES_CONTINUOUS | ES_SYSTEM_REQUIRED | ES_DISPLAY_REQUIRED);
     }
     let _sans_icones = d.icones.then(systeme::sans_icones).flatten();
     let ext = if d.gif { "gif" } else { "mp4" };
@@ -313,6 +317,10 @@ fn tourne(d: &DemandeFilm, dossier: &Path, nom: &str, ordres: &Receiver<OrdreFil
         }
         montre.jusqu_a(base + instant(n));
         let t = heure() - base;
+        if t - instant(n) > 5 * SECONDE {
+            coupe = Some("L'ordinateur s'est mis en veille.".to_string());
+            break Ok(Some(instant(n)));
+        }
         // En retard : les images manquées sont passées, la précédente dure plus longtemps.
         let du = (t * cadence / SECONDE).max(n);
         passees += du - n;
@@ -342,8 +350,9 @@ fn tourne(d: &DemandeFilm, dossier: &Path, nom: &str, ordres: &Receiver<OrdreFil
         }
         faites += 1;
         n += 1;
-        if d.gif && instant(n) >= GIF_MAX {
-            break Ok(Some(GIF_MAX));
+        let fin = if d.gif { GIF_MAX } else { VIDEO_LONGUE };
+        if instant(n) >= fin {
+            break Ok(Some(fin));
         }
         if surveille.elapsed() > Duration::from_secs(1) {
             surveille = Instant::now();
@@ -386,7 +395,8 @@ fn tourne(d: &DemandeFilm, dossier: &Path, nom: &str, ordres: &Receiver<OrdreFil
     // Le nom définitif, une fois le fichier entier.
     let pose = cree_libre(dossier, nom, ext).and_then(|(f, chemin)| {
         drop(f);
-        std::fs::rename(&partiel, &chemin)
+        super::installe::insiste(|| std::fs::rename(&partiel, &chemin))
+            .or_else(|_| std::fs::copy(&partiel, &chemin).map(|_| ()))
             .map(|()| chemin)
             .map_err(|e| cause(&e, dossier))
     });

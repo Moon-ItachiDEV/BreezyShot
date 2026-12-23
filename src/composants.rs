@@ -6,11 +6,13 @@ use crate::dessin::{Forme, Trait};
 use crate::geo::{pt, rect, Affine, Pt, Rect};
 use crate::icones::{traces, Icone};
 use crate::texte::{Famille, Style};
-use crate::ui::{id, Curseur, Frappe, Id, Rep, Touche, Ui};
+use crate::ui::{id, Curseur, EtatChamp, Frappe, Id, Rep, Touche, Ui};
 
 pub const T_PETIT: Style = Style::de(12.0, 400);
 pub const T_PETIT_FORT: Style = Style::de(12.0, 600);
 pub const T_CORPS: Style = Style::de(13.5, 400);
+/// La pastille « Pro ».
+pub const T_PRO: Style = Style::de(10.5, 700);
 pub const T_FORT: Style = Style::de(13.5, 600);
 pub const T_SOUS_TITRE: Style = Style::de(16.0, 600);
 pub const T_TITRE: Style = Style::de(25.0, 600);
@@ -424,7 +426,12 @@ impl Ui<'_> {
         let dedans = r.marges(10.0, 0.0);
         let m = self.mise(v, st, None);
         let temps = self.e.temps;
-        let mut e = self.m.champs.remove(&i).unwrap_or_default();
+        // La première fois, le curseur est après le texte.
+        let mut e = self.m.champs.remove(&i).unwrap_or(EtatChamp {
+            curseur: v.len(),
+            ancre: v.len(),
+            ..EtatChamp::default()
+        });
         e.curseur = borne_car(v, e.curseur);
         e.ancre = borne_car(v, e.ancre);
         let y = self.net(r.centre().y - m.h / 2.0);
@@ -784,8 +791,7 @@ impl Ui<'_> {
 
     /// Pastille « Pro ».
     pub fn pastille_pro(&mut self, x: f32, cy: f32) -> f32 {
-        let st = Style::de(10.5, 700);
-        let m = self.mise("Pro", st, None);
+        let m = self.mise("Pro", T_PRO, None);
         let r = rect(x, cy - 8.5, m.l + 13.0, 17.0);
         let th = self.th.clone();
         self.t

@@ -224,6 +224,10 @@ impl Voile {
                 let r = self.logique(r);
                 self.assombrit(ui, Some((r, 0.0)), VOILE);
                 self.lisere(ui, r);
+                // Les pixels n'arrivent pas : on peut toujours sortir.
+                if ui.touche(Touche::Echap) || ui.e.droit {
+                    ui.dire(Msg::Annule);
+                }
             }
             Phase::Lit(r, debut, lignes) => self.lecture(ui, r, debut, lignes),
             Phase::Vole(e, fond, debut, fini) => self.envol(ui, e, fond, debut, fini),

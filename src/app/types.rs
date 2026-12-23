@@ -280,6 +280,8 @@ impl Source {
 pub enum Contenu {
     Image(Source),
     Texte(String),
+    /// Un mot de passe : ni dans l'historique du presse-papiers, ni dans le nuage.
+    Secret(String),
     Fichiers(Vec<PathBuf>),
 }
 
@@ -294,6 +296,8 @@ pub enum Export {
     Sous(PathBuf),
     Epingler,
     Glisser,
+    /// Pour y lire du texte.
+    Lire(u32),
 }
 
 /// Ce qu'une réponse du système concerne.
@@ -339,9 +343,12 @@ pub enum Ev {
     Icone {
         x: i32,
         y: i32,
-        droit: bool,
     },
+    /// L'app est lancée alors qu'elle tourne déjà.
+    Relance,
     Ecrans(Vec<Ecran>),
+    /// La session Windows se verrouille.
+    Verrouillee,
     Systeme(Systeme),
     Gele(u32, Gele),
     Pixels(u32, u8, Image),
@@ -352,8 +359,10 @@ pub enum Ev {
     /// La fenêtre a changé de place, de taille ou d'écran.
     Deplacee(Fen, RectPx, f32),
     Fond(Fen, Image),
-    /// Échap, capté partout pendant un décompte ou un enregistrement.
+    /// Échap, capté partout pendant un décompte ou une page qui défile.
     Echap,
+    /// Entrée, captée partout pendant une page qui défile.
+    Entree,
     Copie(Pour, Result<(), String>),
     /// Une capture relue, prête à partir vers le presse-papiers.
     ACopier(Pour, Source),
@@ -481,8 +490,11 @@ pub enum Effet {
     },
     /// Demande le bureau flouté derrière une fenêtre.
     Fond(Fen),
-    /// Échap est à nous, où que soit le clavier.
-    Echap(bool),
+    /// Touches à nous, où que soit le clavier : Échap, puis Entrée.
+    Globales {
+        echap: bool,
+        entree: bool,
+    },
     /// Le choix est fini : la fenêtre qui était devant reprend le clavier.
     Rend,
     Son,
@@ -496,7 +508,8 @@ pub enum Effet {
     EnregistreSous {
         dossier: PathBuf,
         nom: String,
-        format: FormatImage,
+        /// Aucun : un fichier `.breezy`.
+        format: Option<FormatImage>,
     },
     /// Peint ces commandes dans une image de cette taille.
     Rendu(Export, Vec<Cmd>, u32, u32),

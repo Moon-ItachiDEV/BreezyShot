@@ -42,11 +42,12 @@ pub fn dossier(parent: Option<HWND>, depart: &Path) -> Option<PathBuf> {
     f().ok().filter(|p| p.is_absolute())
 }
 
+/// Sans format : un fichier `.breezy`, qui se rouvre avec ses annotations.
 pub fn sous(
     parent: Option<HWND>,
     depart: &Path,
     nom: &str,
-    format: FormatImage,
+    format: Option<FormatImage>,
 ) -> Option<PathBuf> {
     let f = || -> Res<PathBuf> {
         unsafe {
@@ -58,17 +59,22 @@ pub fn sous(
                 pszName: n,
                 pszSpec: m,
             };
-            d.SetFileTypes(&[
-                genre(w!("Image PNG"), w!("*.png")),
-                genre(w!("Image JPG"), w!("*.jpg;*.jpeg")),
-                genre(w!("Image WebP"), w!("*.webp")),
-            ])?;
+            if format.is_none() {
+                d.SetFileTypes(&[genre(w!("Capture BreezyShot"), w!("*.breezy"))])?;
+            } else {
+                d.SetFileTypes(&[
+                    genre(w!("Image PNG"), w!("*.png")),
+                    genre(w!("Image JPG"), w!("*.jpg;*.jpeg")),
+                    genre(w!("Image WebP"), w!("*.webp")),
+                ])?;
+            }
             d.SetFileTypeIndex(match format {
-                FormatImage::Png => 1,
-                FormatImage::Jpg => 2,
-                FormatImage::Webp => 3,
+                None | Some(FormatImage::Png) => 1,
+                Some(FormatImage::Jpg) => 2,
+                Some(FormatImage::Webp) => 3,
             })?;
-            let (ext, n) = (large(format.extension()), large(nom));
+            let ext = format.map_or("breezy", |f| f.extension());
+            let (ext, n) = (large(ext), large(nom));
             d.SetDefaultExtension(PCWSTR(ext.as_ptr()))?;
             d.SetFileName(PCWSTR(n.as_ptr()))?;
             if let Some(i) = element(depart) {

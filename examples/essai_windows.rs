@@ -19,7 +19,7 @@ mod essai {
     use breezyshot::modele::{breezy, formats};
     use breezyshot::pixels::Pixels;
     use breezyshot::vues::vignettes::Vignettes;
-    use breezyshot::windows::gel;
+    use breezyshot::windows::{gel, registre};
     use std::path::{Path, PathBuf};
     use std::process::{Child, Command};
     use std::time::{Duration, Instant};
@@ -33,6 +33,7 @@ mod essai {
     use windows::Win32::System::Threading::*;
     use windows::Win32::UI::HiDpi::*;
     use windows::Win32::UI::Input::KeyboardAndMouse::*;
+    use windows::Win32::UI::Shell::NIN_SELECT;
     use windows::Win32::UI::WindowsAndMessaging::*;
 
     pub struct Banc {
@@ -48,8 +49,18 @@ mod essai {
         k: f32,
     }
 
+    /// Attend sans figer les fenêtres de l'essai : Windows remplace une fenêtre qui ne répond
+    /// plus, et l'image changerait sous l'app.
     fn dors(ms: u64) {
-        std::thread::sleep(Duration::from_millis(ms));
+        let (t, voulu) = (Instant::now(), Duration::from_millis(ms));
+        loop {
+            pompe();
+            let reste = voulu.saturating_sub(t.elapsed());
+            if reste.is_zero() {
+                return;
+            }
+            std::thread::sleep(reste.min(Duration::from_millis(10)));
+        }
     }
 
     pub fn main() {
@@ -76,10 +87,6 @@ mod essai {
             k: 1.0,
         };
         if mesure {
-            if a[1] == "repos" {
-                b.repos();
-                return;
-            }
             b.mesure(&a[1]);
             return;
         }
@@ -89,6 +96,7 @@ mod essai {
         type Scenario = (&'static str, fn(&mut Banc));
         const TOUS: &[Scenario] = &[
             ("base", Banc::base),
+            ("touches", Banc::touches_de_windows),
             ("editeur", Banc::editeur),
             ("fenetres", Banc::fenetres_ordinaires),
             ("texte", Banc::texte),
@@ -120,6 +128,7 @@ mod essai {
             b.dit(journal);
             dors(300);
             let _ = std::fs::remove_dir_all(&b.essai);
+            registre::efface_cle(&b.registre(""));
         }
         let _ = std::fs::write(b.dossier.join("rapport.txt"), b.rapport.join("\n"));
         println!("{} échec(s)", b.echecs);
@@ -141,10 +150,29 @@ mod essai {
                 if ok { "OK   " } else { "ÉCHEC" }
             ));
         }
-        fn photo(&mut self, nom: &str) {
+        /// L'écran à cet instant, en plein mouvement s'il le faut.
+        fn instant(&mut self, nom: &str) {
             self.n += 1;
             let r = self.ecran;
             if let Some(p) = gel::par_windows(&r) {
+                self.garde(nom, &p);
+            }
+        }
+        /// L'écran une fois posé : deux images de suite sont les mêmes.
+        fn photo(&mut self, nom: &str) {
+            self.n += 1;
+            let (r, t) = (self.ecran, Instant::now());
+            let mut p = gel::par_windows(&r);
+            while t.elapsed().as_millis() < 1200 {
+                dors(70);
+                let q = gel::par_windows(&r);
+                let pose = p.as_ref().map(|p| &p.o) == q.as_ref().map(|q| &q.o);
+                p = q;
+                if pose {
+                    break;
+                }
+            }
+            if let Some(p) = p {
                 self.garde(nom, &p);
             }
         }
@@ -167,6 +195,12 @@ mod essai {
                 d.join("licence.txt"),
                 include_str!("../essais/licence-essai.txt"),
             );
+        }
+        /// Là où l'app d'essai range ce qu'elle écrit au registre.
+        fn registre(&self, cle: &str) -> String {
+            let nom = self.essai.file_name().unwrap_or_default();
+            let racine = format!(r"Software\BreezyShot-essais\{}", nom.to_string_lossy());
+            format!(r"{racine}\{cle}").trim_end_matches('\\').into()
         }
         fn regle(&self, json: &str) {
             let _ = std::fs::write(self.essai.join("reglages/reglages.json"), json);
@@ -301,7 +335,7 @@ mod essai {
             for (nom, a) in [("envol-1", 90u64), ("envol-2", 200), ("envol-3", 420)] {
                 let ici = t.elapsed().as_millis() as u64;
                 dors(a.saturating_sub(ici));
-                self.photo(nom);
+                self.instant(nom);
             }
             let ok = attend(2000, || presse_papiers("PNG").is_some());
             let i = presse_papiers("PNG").and_then(|o| formats::lire_png(&o));
@@ -418,12 +452,53 @@ mod essai {
             drop(mire);
         }
 
+        // -------------------------------------------------------- Impr. écran, Win + Maj + S
+
+        fn touches_de_windows(&mut self) {
+            self.regle(
+                r#"{"version":9,"animations":"normales","impr_ecran_ouvre":"zone","win_maj_s_ouvre":"barre"}"#,
+            );
+            // Ce qu'écrit le réglage « Touche Impr. écran » : Windows ne la garde pas.
+            registre::ecrit_nombre(
+                &self.registre(r"Control Panel\Keyboard"),
+                "PrintScreenKeyForSnippingEnabled",
+                0,
+            );
+            let mire = Mire::new();
+            self.lance();
+            let grand = self.ecran;
+            touches(&[VK_SNAPSHOT]);
+            let ok = attend(3000, || self.fenetres().contains(&grand));
+            self.verifie(
+                "Impr. écran fige l'écran",
+                ok,
+                format!("{:?}", self.fenetres()),
+            );
+            dors(300);
+            touches(&[VK_ESCAPE]);
+            attend(2000, || self.fenetres().is_empty());
+            touches(&[VK_LWIN, VK_SHIFT, VIRTUAL_KEY(b'S' as u16)]);
+            let ok = attend(3000, || !self.fenetres().is_empty());
+            dors(1200);
+            self.photo("win-maj-s");
+            let f = self.fenetres();
+            let barre = f.len() == 1 && !f.contains(&grand);
+            self.verifie(
+                "Win + Maj + S ouvre la barre",
+                ok && barre,
+                format!("{f:?}"),
+            );
+            touches(&[VK_ESCAPE]);
+            drop(mire);
+        }
+
         // -------------------------------------------------------- éditeur
 
         fn editeur(&mut self) {
             self.regle(r#"{"version":9,"animations":"normales","editeur_apres_capture":true,"enregistrer_apres_capture":true}"#);
             let mire = Mire::new();
             self.lance();
+            let vierge = gel::par_windows(&mire.r);
             touches(&[VK_CONTROL, VK_SHIFT, VIRTUAL_KEY(b'2' as u16)]);
             let ok = attend(4000, || grande(&self.fenetres()).is_some());
             self.verifie("l'éditeur s'ouvre", ok, format!("{:?}", self.fenetres()));
@@ -460,9 +535,11 @@ mod essai {
             clic();
             dors(200);
             ecrit("Voilà l'été !");
+            touches(&[VK_SHIFT, VK_RETURN]);
+            ecrit("Ça marche.");
             dors(500);
             self.photo("editeur-annote");
-            touches(&[VK_CONTROL, VK_RETURN]);
+            touches(&[VK_RETURN]);
             dors(200);
             let avant = sequence();
             touches(&[VK_CONTROL, VIRTUAL_KEY(b'C' as u16)]);
@@ -483,6 +560,22 @@ mod essai {
             }
             dors(900);
             self.photo("editeur-apres-copie");
+            // Tout choisir, tout effacer : l'image d'origine. Puis tout revient.
+            touches(&[VK_CONTROL, VIRTUAL_KEY(b'A' as u16)]);
+            dors(300);
+            self.photo("editeur-tout-choisi");
+            touches(&[VK_DELETE]);
+            dors(200);
+            let s = sequence();
+            touches(&[VK_CONTROL, VIRTUAL_KEY(b'C' as u16)]);
+            let i = self.image_copiee(s).map(|i| i.recadre(mire.r));
+            self.verifie(
+                "Ctrl+A puis Suppr rendent l'image d'origine",
+                i.is_some() && i.map(|i| i.o) == vierge.map(|i| i.o),
+                "",
+            );
+            touches(&[VK_CONTROL, VIRTUAL_KEY(b'Z' as u16)]);
+            dors(300);
             let n = self.fichiers("png").len();
             touches(&[VK_CONTROL, VIRTUAL_KEY(b'S' as u16)]);
             let ok = attend(4000, || self.fichiers("png").len() > n);
@@ -514,17 +607,39 @@ mod essai {
                 self.zone(rect_px(240 + 60 * i, 230, 260 + 40 * i, 150 + 30 * i));
                 dors(900);
             }
-            // Le menu de l'icône, au pointeur.
-            unsafe {
+            // Le menu de l'icône, au pointeur : un clic l'ouvre, un autre le ferme.
+            let icone = |e: u32| unsafe {
                 let p = WPARAM(((700usize) << 16) | 960);
                 if let Some(h) = centre() {
                     let _ = AllowSetForegroundWindow(ASFW_ANY);
-                    let _ = PostMessageW(Some(h), WM_APP + 3, p, LPARAM(WM_CONTEXTMENU as isize));
+                    let _ = PostMessageW(Some(h), WM_APP + 3, p, LPARAM(e as isize));
                 }
-            }
+            };
+            // Les vignettes, elles, sont contre le bord gauche.
+            let pid = self.app.as_ref().map(|a| a.id()).unwrap_or(0);
+            let ouvert = || visibles(pid).iter().any(|r| r.x > 300);
+            icone(NIN_SELECT);
+            let ok = attend(2000, ouvert);
             dors(700);
             self.photo("menu");
+            icone(NIN_SELECT);
+            let ferme = attend(2000, || !ouvert());
+            self.verifie(
+                "un clic sur l'icône ouvre le menu, un autre le ferme",
+                ok && ferme,
+                format!("{ok} puis {ferme}"),
+            );
+            dors(600);
+            icone(WM_CONTEXTMENU);
+            let ok = attend(2000, ouvert);
+            dors(400);
             touches(&[VK_ESCAPE]);
+            let ferme = attend(2000, || !ouvert());
+            self.verifie(
+                "clic droit, puis Échap",
+                ok && ferme,
+                format!("{ok} puis {ferme}"),
+            );
             dors(500);
 
             self.fait("reglages");
@@ -622,9 +737,9 @@ mod essai {
             self.fait(action);
             self.zone(rect_px(220, 230, 401, 301));
             dors(900);
-            self.photo(&format!("{action}-decompte"));
+            self.instant(&format!("{action}-decompte"));
             anime(&page, 3200);
-            self.photo(&format!("{action}-tourne"));
+            self.instant(&format!("{action}-tourne"));
             let (avant, t) = (self.temps_processeur(), Instant::now());
             anime(&page, 2500);
             let usage = (self.temps_processeur() - avant) / t.elapsed().as_secs_f64() * 100.0;
@@ -851,7 +966,7 @@ mod essai {
                 souris(r.x + r.l / 2, r.y + 200);
             }
             dors(350);
-            self.photo("installateur-marche");
+            self.instant("installateur-marche");
             let pose = self.essai.join("programmes/BreezyShot/breezyshot.exe");
             let ok = attend(8000, || pose.exists());
             self.verifie("l'app est posée", ok, format!("{pose:?}"));
@@ -861,7 +976,7 @@ mod essai {
             self.verifie("raccourci du menu Démarrer", lien.exists(), "");
             touches(&[VK_RETURN]);
             dors(350);
-            self.photo("installateur-envol");
+            self.instant("installateur-envol");
             let ok = attend(8000, || {
                 matches!(i.try_wait(), Ok(Some(_))) && centre().is_some()
             });
@@ -937,8 +1052,6 @@ mod essai {
             self.app.as_ref().map(|a| processeur(a.id())).unwrap_or(0.0)
         }
 
-        /// La même épreuve pour deux versions de l'app : lancement, mémoire de tous ses
-        /// processus, temps entre la touche et l'écran figé.
         // -------------------------------------------------------- épingles, .breezy, thème, échelle
 
         /// Où est la vignette d'une capture de `l` × `h`.
@@ -1079,13 +1192,22 @@ mod essai {
             let Some(p) = self.fenetres().into_iter().find(|r| r.h == 132) else {
                 return self.verifie("la pilule est là", false, format!("{:?}", self.fenetres()));
             };
+            let avant = self.fenetres();
+            touches(&[VK_CONTROL, VK_SHIFT, VIRTUAL_KEY(b'1' as u16)]);
+            anime(&page, 600);
+            let f = self.fenetres();
+            self.verifie(
+                "pendant un film, les autres captures attendent",
+                f.len() == avant.len(),
+                format!("{f:?}"),
+            );
             // De droite à gauche : arrêter, pause, micro.
             let (x, y) = (p.droite() - 66, p.y + 66);
             souris(x - 36, y);
             dors(300);
             clic();
             anime(&page, 2500);
-            self.photo("pause");
+            self.instant("pause");
             clic();
             anime(&page, 1200);
             souris(x, y);
@@ -1096,7 +1218,7 @@ mod essai {
             match relu {
                 Some(Ok((duree, images, _, son))) => self.verifie(
                     "la pause ne se voit pas dans le film",
-                    (1.8..4.6).contains(&duree),
+                    (1.8..5.6).contains(&duree),
                     format!("{duree:.2} s, {images} images, {son}"),
                 ),
                 e => self.verifie(
@@ -1199,15 +1321,23 @@ mod essai {
                 touches(&[VK_ESCAPE]);
                 dors(600);
             }
-            // Le contour d'un film reste dehors : la première et la dernière ligne sont intactes.
+            // Le contour d'un film reste dehors : les quatre bords de la zone sont intacts, hors
+            // du disque du décompte.
+            let z = rect_px(mire.r.x + 21, mire.r.y + 320, 420, 60);
+            souris(5, 5);
+            dors(200);
+            let vierge = gel::par_windows(&z);
             self.fait("video");
-            let z = rect_px(mire.r.x + 21, mire.r.y + 303, 380, 60);
             self.zone(z);
-            dors(1500);
-            self.photo(&format!("{nom}-film"));
-            let bord = gel::par_windows(&z).map(|p| {
-                let (c, bas) = (p.lire(0, 0), p.h as i32 - 1);
-                (0..p.l as i32).all(|x| p.lire(x, 0) == c && p.lire(x, bas) == c)
+            dors(1300);
+            self.instant(&format!("{nom}-film"));
+            let bord = gel::par_windows(&z).zip(vierge).map(|(p, v)| {
+                let (l, h) = (p.l as i32, p.h as i32);
+                (0..l)
+                    .flat_map(|x| (0..h).map(move |y| (x, y)))
+                    .filter(|(x, y)| *x == 0 || *y == 0 || *x == l - 1 || *y == h - 1)
+                    .filter(|(x, _)| *x < 40 || *x >= l - 40)
+                    .all(|(x, y)| p.lire(x, y) == v.lire(x, y))
             });
             self.verifie(
                 "le contour reste hors du film",
@@ -1243,47 +1373,8 @@ mod essai {
             echelle(100);
         }
 
-        fn repos(&mut self) {
-            let _mire = Mire::new();
-            for f in ["ctw", "-", "c", "t", "w", "ctw", "-"] {
-                self.prepare("repos");
-                let app = self
-                    .commande(&["--discret"])
-                    .env("BREEZYSHOT_REPOS", f)
-                    .spawn()
-                    .expect("app");
-                let pid = app.id();
-                dors(1500);
-                let mut l = Vec::new();
-                for n in 0..5 {
-                    if n > 0 {
-                        dors(8000);
-                    }
-                    let t = Instant::now();
-                    touches_vite(&[VK_CONTROL, VK_SHIFT, VIRTUAL_KEY(b'1' as u16)]);
-                    if attend(3000, || plein_ecran(pid, &self.ecran)) {
-                        l.push(t.elapsed().as_secs_f64() * 1000.0);
-                    }
-                    relache(&[VK_CONTROL, VK_SHIFT, VIRTUAL_KEY(b'1' as u16)]);
-                    dors(350);
-                    touches(&[VK_ESCAPE]);
-                    attend(3000, || !plein_ecran(pid, &self.ecran));
-                    dors(450);
-                }
-                dors(500);
-                let (p, w) = memoire_de(pid);
-                println!("REPOS {f} : {l:.0?} ms, {p:.1} Mo prives, {w:.1} Mo residents");
-                let _ = self.commande(&["--quitter"]).status();
-                dors(800);
-                let mut app = app;
-                let _ = app.kill();
-                if let Ok(j) =
-                    std::fs::read_to_string(self.essai.join("local/Journal/breezyshot.log"))
-                {
-                    println!("{j}");
-                }
-            }
-        }
+        /// La même épreuve pour deux versions de l'app : lancement, mémoire de tous ses
+        /// processus, temps entre la touche et l'écran figé.
         fn mesure(&mut self, nom: &str) {
             self.prepare("mesure");
             // Chacune part de ses propres réglages d'origine.

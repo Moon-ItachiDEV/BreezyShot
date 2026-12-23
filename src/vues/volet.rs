@@ -20,6 +20,8 @@ pub struct Ligne {
     pub danger: bool,
     /// Un filet au-dessus.
     pub filet: bool,
+    /// Fermé sans licence : la ligne y mène.
+    pub pro: bool,
 }
 impl Ligne {
     pub fn de(icone: Icone, texte: &str) -> Ligne {
@@ -40,6 +42,9 @@ impl Ligne {
             filet: true,
             ..self
         }
+    }
+    pub fn pro(self, pro: bool) -> Ligne {
+        Ligne { pro, ..self }
     }
 }
 
@@ -75,7 +80,7 @@ impl Volet {
     ) -> Option<Issue> {
         let mut issue = None;
         let icones = lignes.iter().any(|l| l.icone.is_some());
-        let coches = lignes.iter().any(|l| l.coche);
+        let coches = lignes.iter().any(|l| l.coche || l.pro);
         let large = lignes
             .iter()
             .map(|l| ui.largeur(&l.texte, T_CORPS))
@@ -171,7 +176,11 @@ impl Volet {
         };
         ui.t.arrondi(rs, 8.0, teinte.alpha(a));
         for (ligne, r) in lignes.iter().zip(&places) {
-            let encre = if ligne.danger { th.danger } else { th.texte };
+            let encre = match ligne {
+                Ligne { danger: true, .. } => th.danger,
+                Ligne { pro: true, .. } => th.texte2,
+                _ => th.texte,
+            };
             let mut x = r.x + 11.0;
             if let Some(ic) = ligne.icone {
                 ui.t.icone(
@@ -188,6 +197,10 @@ impl Volet {
                 T_CORPS,
                 encre,
             );
+            if ligne.pro {
+                let l = ui.largeur("Pro", crate::composants::T_PRO) + 13.0;
+                ui.pastille_pro(r.droite() - 8.0 - l, r.centre().y);
+            }
             if ligne.coche {
                 ui.t.icone(
                     Icone::Coche,

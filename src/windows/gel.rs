@@ -438,17 +438,42 @@ pub fn image_pointeur(h: HCURSOR) -> Option<(Pixels, i32, i32)> {
         ReleaseDC(None, ecran);
         let [noir, blanc] = <[Vec<u8>; 2]>::try_from(vues).ok()?;
         let mut p = Pixels::new(l as u32, hh as u32);
+        let mut inverse = false;
         for ((n, b), d) in noir
             .chunks_exact(4)
             .zip(blanc.chunks_exact(4))
             .zip(p.o.chunks_exact_mut(4))
         {
+            // Clair sur noir, sombre sur blanc : ce pixel inverse l'écran (la barre de texte).
+            if n[0] > b[0] {
+                d.copy_from_slice(&[0, 0, 0, 255]);
+                inverse = true;
+                continue;
+            }
             let ecart = (0..3).map(|c| b[c].saturating_sub(n[c])).max().unwrap_or(0);
             let a = 255 - ecart;
             for c in 0..3 {
                 d[c] = n[c].min(a);
             }
             d[3] = a;
+        }
+        if inverse {
+            // Un liseré blanc : il se voit aussi sur un fond sombre.
+            let q = p.clone();
+            let plein = |x: i32, y: i32| {
+                (0..l).contains(&x)
+                    && (0..hh).contains(&y)
+                    && q.o[((y * l + x) * 4 + 3) as usize] > 0
+            };
+            for y in 0..hh {
+                for x in 0..l {
+                    let pres =
+                        plein(x - 1, y) || plein(x + 1, y) || plein(x, y - 1) || plein(x, y + 1);
+                    if !plein(x, y) && pres {
+                        p.o[((y * l + x) * 4) as usize..][..4].fill(255);
+                    }
+                }
+            }
         }
         Some((p, dx, dy))
     }
@@ -486,12 +511,14 @@ fn ecran_par_ecran(g: &Gpu, d: Demande) -> Vec<std::thread::JoinHandle<()>> {
     let f = Arc::new(fenetres());
     let n = d.ecrans.len();
     let mut fils = Vec::new();
+    let rates = Arc::new(std::sync::atomic::AtomicUsize::new(0));
     for e in d.ecrans {
+        let rates = rates.clone();
         let (g, f) = (g.clone(), f.clone());
         let (jeton, avec, recue) = (d.jeton, d.pointeur, d.recue);
         fils.push(std::thread::spawn(move || {
             let ok = un(&g, jeton, e, cibles(&e, &f), avec, recue);
-            if !ok && n == 1 {
+            if !ok && rates.fetch_add(1, std::sync::atomic::Ordering::AcqRel) + 1 == n {
                 interne(Interne::Ev(Ev::GelRate(jeton)));
             }
         }));

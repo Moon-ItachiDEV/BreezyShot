@@ -44,7 +44,7 @@ use crate::vues::reglages::Reglages as VueReglages;
 use crate::vues::vignettes::Vignettes;
 use crate::vues::voile::Voile;
 use cartes::Prise;
-use std::collections::{BTreeMap, BTreeSet, HashMap};
+use std::collections::{BTreeMap, BTreeSet, HashMap, VecDeque};
 
 pub enum Vue {
     Voile(Box<Voile>),
@@ -114,7 +114,7 @@ pub struct App {
     jetees: BTreeSet<u32>,
     /// Les outils de l'éditeur, tels qu'on les a laissés.
     outils: crate::vues::editeur::Reglages,
-    a_ouvrir: Option<editeur::AOuvrir>,
+    a_ouvrir: VecDeque<editeur::AOuvrir>,
     jeton_lecture: Option<u32>,
     /// Ce que Windows a dit en dernier.
     impr_ecran: bool,
@@ -126,8 +126,16 @@ pub struct App {
     prise: Option<(u32, (i32, i32), crate::geo::Pt)>,
     /// Capture de l'historique dont on attend la copie ou l'enregistrement.
     garde_en_main: Option<String>,
+    garde_s_ecrit: bool,
     /// La fenêtre cliquée pendant le choix, pour la faire défiler.
     cible: Option<isize>,
+    /// Échap et Entrée, prises à tout Windows.
+    globales: (bool, bool),
+    /// Quand le menu a perdu le clavier.
+    menu_perdu: f64,
+    /// L'installateur finit son travail, fenêtre fermée.
+    pose_cachee: bool,
+    retire: bool,
 }
 
 impl App {
@@ -159,7 +167,7 @@ impl App {
             vol: None,
             jetees: BTreeSet::new(),
             outils: Default::default(),
-            a_ouvrir: None,
+            a_ouvrir: VecDeque::new(),
             jeton_lecture: None,
             impr_ecran: false,
             demarrage: false,
@@ -168,7 +176,12 @@ impl App {
             defile: None,
             prise: None,
             garde_en_main: None,
+            garde_s_ecrit: false,
             cible: None,
+            globales: (false, false),
+            menu_perdu: -1.0,
+            pose_cachee: false,
+            retire: false,
         };
         a.habille();
         a
@@ -264,6 +277,8 @@ impl App {
     }
 
     fn ouvre(&mut self, f: Fen, vue: Vue, pose: Pose) {
+        // Le voile d'avant s'envolait encore : sa carte n'attend plus.
+        self.vol_fini(f);
         self.memoires.remove(&f);
         self.vues.insert(f, vue);
         self.effets.push(Effet::Ouvre(f, pose.clone()));
@@ -288,7 +303,7 @@ impl App {
         };
         self.effets.push(Effet::Ferme(f));
         match vue {
-            Vue::Voile(_) => self.voile_ferme(),
+            Vue::Voile(_) => self.vol_fini(f),
             Vue::Editeur(v) => self.editeur_ferme(*v),
             Vue::Reglages(v) if v.saisie.is_some() => self.effets.push(Effet::Saisie(false)),
             Vue::Historique(v) => self.historique_ferme(v),
@@ -301,6 +316,11 @@ impl App {
     fn ferme_demandee(&mut self, f: Fen) {
         match f {
             Fen::Editeur => self.ferme_editeur(),
+            Fen::Installateur => self.ferme_installateur(),
+            Fen::Voile(_) => {
+                self.ferme(f);
+                self.annule();
+            }
             f => self.ferme(f),
         }
     }
@@ -359,7 +379,20 @@ impl App {
         if f == Fen::Vignettes {
             self.oublie_prises();
         }
+        self.suit_globales();
         passe
+    }
+
+    /// Échap arrête un décompte ou une page qui défile, où que soit le clavier ; Entrée finit
+    /// la page.
+    fn suit_globales(&mut self) {
+        let entree = self.defile.is_some();
+        let decompte = self.vues.get(&Fen::Decompte);
+        let echap = entree || matches!(decompte, Some(Vue::Decompte(d)) if !d.presence.part());
+        if self.globales != (echap, entree) {
+            self.globales = (echap, entree);
+            self.effets.push(Effet::Globales { echap, entree });
+        }
     }
 
     // ------------------------------------------------------------ messages des vues
@@ -416,22 +449,26 @@ impl App {
     // ------------------------------------------------------------ événements
 
     pub fn recoit(&mut self, ev: Ev) {
+        self.traite(ev);
+        self.suit_globales();
+    }
+
+    fn traite(&mut self, ev: Ev) {
         match ev {
             Ev::Action(a) => self.action(a),
-            Ev::Icone { x, y, droit } => {
+            Ev::Icone { x, y } => {
                 self.pointeur = (x, y);
-                if droit {
-                    self.ouvre_menu();
-                } else {
-                    self.action(Action::Barre);
-                }
+                self.bascule_menu();
             }
+            Ev::Relance => self.montre_barre(),
             Ev::Ecrans(e) => {
                 if self.ecrans != e {
                     self.ecrans = e;
+                    self.interrompt();
                     self.annule();
                 }
             }
+            Ev::Verrouillee => self.interrompt(),
             Ev::Systeme(s) => {
                 self.systeme = s;
                 self.habille();
@@ -459,6 +496,7 @@ impl App {
                 self.sales.insert(f);
             }
             Ev::Echap => self.echap(),
+            Ev::Entree => self.arrete(Fen::Defilante),
             Ev::Copie(p, r) => self.copie_faite(p, r),
             Ev::ACopier(p, s) => self.effets.push(Effet::Copie(p, Contenu::Image(s))),
             Ev::Range(id, r) => self.rangee(id, r),
@@ -534,6 +572,16 @@ impl App {
         if a.pro() && !self.pro() {
             return;
         }
+        // Pendant un film ou une page qui défile, rien d'autre ne vient se poser sur l'image.
+        let permise = match a {
+            Action::Quitter => true,
+            Action::Video | Action::Gif => self.defile.is_none(),
+            Action::Defilante => self.film.is_none(),
+            _ => !self.occupee(),
+        };
+        if !permise {
+            return;
+        }
         match a {
             Action::Barre => self.bascule_barre(),
             Action::Reglages => self.ouvre_reglages(false),
@@ -541,8 +589,29 @@ impl App {
             // Le raccourci qui a lancé un film l'arrête.
             Action::Video | Action::Gif if self.film.is_some() => self.arrete(Fen::Film),
             Action::Defilante if self.defile.is_some() => self.arrete(Fen::Defilante),
-            Action::Quitter => self.effets.push(Effet::Quitte),
+            Action::Quitter => {
+                self.solde();
+                self.effets.push(Effet::Quitte);
+            }
             a => self.capture(a),
+        }
+    }
+
+    /// Avant de quitter : ce qui pouvait encore être rattrapé part pour de bon.
+    pub fn solde(&mut self) {
+        let cartes = match self.vues.get(&Fen::Vignettes) {
+            Some(Vue::Vignettes(v)) => v.supprimees(),
+            _ => Vec::new(),
+        };
+        for id in cartes {
+            if let Some(t) = self.jette_prise(id) {
+                t();
+            }
+        }
+        if let Some(Vue::Historique(v)) = self.vues.get_mut(&Fen::Historique) {
+            for n in v.vide_corbeille() {
+                let _ = crate::modele::fichiers::efface_recent(&self.dossiers, &n);
+            }
         }
     }
 
@@ -550,7 +619,10 @@ impl App {
         let t = self.temps;
         match self.vues.get_mut(&f) {
             Some(Vue::Barre(v)) => v.presence.sort(t),
-            Some(Vue::Menu(v)) => v.presence.sort(t),
+            Some(Vue::Menu(v)) => {
+                self.menu_perdu = t;
+                v.presence.sort(t);
+            }
             Some(Vue::Voile(v)) if v.vise() => self.annule(),
             _ => return,
         }
@@ -561,16 +633,21 @@ impl App {
 
     fn bascule_barre(&mut self) {
         let t = self.temps;
-        if let Some(Vue::Barre(v)) = self.vues.get_mut(&Fen::Barre) {
-            if !v.presence.part() {
+        match self.vues.get_mut(&Fen::Barre) {
+            Some(Vue::Barre(v)) if !v.presence.part() => {
                 v.presence.sort(t);
                 self.sales.insert(Fen::Barre);
-                return;
             }
+            _ => self.montre_barre(),
         }
-        if !self.etape.libre() {
+    }
+
+    /// L'app est relancée : la barre vient sur l'écran du pointeur, même déjà ouverte.
+    fn montre_barre(&mut self) {
+        if !self.etape.libre() || self.occupee() {
             return;
         }
+        self.ferme(Fen::Menu);
         let e = self.ecran_du_pointeur();
         let pose = App::pose_haut(&e, barre::taille(), 0.0, Genre::Popup);
         self.ouvre(
@@ -581,8 +658,24 @@ impl App {
         self.effets.push(Effet::Fond(Fen::Barre));
     }
 
+    /// Un clic sur l'icône. Celui qui vient de fermer le menu ne le rouvre pas.
+    fn bascule_menu(&mut self) {
+        let t = self.temps;
+        match self.vues.get_mut(&Fen::Menu) {
+            Some(Vue::Menu(v)) if !v.presence.part() => {
+                v.presence.sort(t);
+                self.sales.insert(Fen::Menu);
+            }
+            _ if t - self.menu_perdu < 0.5 => {}
+            _ => {
+                self.ferme(Fen::Barre);
+                self.ouvre_menu();
+            }
+        }
+    }
+
     pub fn ouvre_menu(&mut self) {
-        let pro = self.pro();
+        let (pro, occupee) = (self.pro(), self.occupee());
         let mut lignes: Vec<menu::Ligne> = Vec::new();
         use Action::*;
         for groupe in [
@@ -591,7 +684,10 @@ impl App {
             &[Historique],
             &[Reglages, Quitter],
         ] {
-            let l: Vec<_> = groupe.iter().filter(|a| pro || !a.pro()).collect();
+            let l: Vec<_> = groupe
+                .iter()
+                .filter(|a| (pro || !a.pro()) && (!occupee || **a == Quitter))
+                .collect();
             if l.is_empty() {
                 continue;
             }
@@ -678,14 +774,12 @@ impl App {
     fn ouvre_decompte(&mut self, e: &Ecran, secondes: f32) {
         let pose = App::pose_haut(e, decompte::TAILLE, 24.0, Genre::Flottant);
         self.ouvre(Fen::Decompte, Vue::Decompte(Decompte::new(secondes)), pose);
-        self.effets.push(Effet::Echap(true));
     }
     fn ferme_decompte(&mut self) {
         let t = self.temps;
         if let Some(Vue::Decompte(d)) = self.vues.get_mut(&Fen::Decompte) {
             d.presence.sort(t);
             self.sales.insert(Fen::Decompte);
-            self.effets.push(Effet::Echap(false));
         }
     }
 

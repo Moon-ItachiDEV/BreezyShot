@@ -92,8 +92,12 @@ impl Carte {
     pub fn image(&self) -> Image {
         self.image.clone()
     }
-    fn h(&self) -> f32 {
-        hauteur(self.image.l, self.image.h)
+    fn hauteur_vue(&self) -> f32 {
+        if self.supprimee.is_some() {
+            44.0
+        } else {
+            hauteur(self.image.l, self.image.h)
+        }
     }
     pub fn dit(&mut self, e: Etat, temps: f64) {
         self.etat = Some((e, temps));
@@ -114,6 +118,9 @@ impl Carte {
     /// Pendant l'envol, la place est tenue mais rien n'est montré.
     pub fn attend(&mut self, oui: bool) {
         self.attend = oui;
+    }
+    pub fn attendue(&self) -> bool {
+        self.attend
     }
     /// Un glisser vers une autre application est en cours : la carte ne s'en va pas.
     pub fn glisse(&mut self, oui: bool) {
@@ -154,20 +161,26 @@ impl Vignettes {
         }
     }
 
+    /// Celles dont la suppression peut encore s'annuler.
+    pub fn supprimees(&self) -> Vec<u32> {
+        let l = self.cartes.iter().filter(|c| c.supprimee.is_some());
+        l.map(|c| c.id).collect()
+    }
+
     pub fn carte(&mut self, id: u32) -> Option<&mut Carte> {
         self.cartes.iter_mut().find(|c| c.id == id)
     }
 
-    /// Ajoute une carte au coin ; la plus ancienne s'en va si elles sont trop nombreuses.
-    pub fn ajoute(&mut self, c: Carte, temps: f64) {
+    /// Ajoute une carte au coin ; les plus anciennes s'en vont si elles sont trop nombreuses,
+    /// ou trop hautes pour la colonne.
+    pub fn ajoute(&mut self, c: Carte, colonne: f32, temps: f64) {
         self.cartes.insert(0, c);
-        let mut n = 0;
-        for c in &mut self.cartes {
-            if !c.partie() {
-                n += 1;
-                if n > MAX {
-                    c.part(temps);
-                }
+        let (mut n, mut haut) = (0, MARGE);
+        for c in self.cartes.iter_mut().filter(|c| !c.partie()) {
+            n += 1;
+            haut += c.hauteur_vue() + ECART;
+            if n > MAX || n > 1 && haut > colonne {
+                c.part(temps);
             }
         }
     }
@@ -184,7 +197,7 @@ impl Vignettes {
         let gauche = matches!(coin, Coin::BasGauche | Coin::HautGauche);
         let mut avant: Vec<f32> = Vec::new();
         for c in &mut self.cartes {
-            let but = if c.supprimee.is_some() { 44.0 } else { c.h() };
+            let but = c.hauteur_vue();
             let h = ui.anim(id((c.id, "h")), but, Ressort::SOUPLE);
             let r = place(coin, taille, avant.iter().copied(), h);
             let y = ui.anim(id((c.id, "y")), r.y, Ressort::SOUPLE);
@@ -196,6 +209,11 @@ impl Vignettes {
                 continue;
             }
             c.peindre(ui, rect(r.x, y, r.l, h), t, gauche);
+        }
+        for c in self.cartes.iter().filter(|c| c.finie(t)) {
+            if c.supprimee.is_some() {
+                ui.dire(Msg::CarteFinie(c.id));
+            }
         }
         self.cartes.retain(|c| !c.finie(t));
         if self.cartes.is_empty() {
@@ -477,7 +495,6 @@ impl Carte {
         ui.fin_coupe();
         if depuis >= ANNULER_S {
             self.part(t);
-            ui.dire(Msg::CarteFinie(self.id));
             ui.anime = true;
         } else if th.anime {
             ui.reveille_dans(1.0 / 30.0);

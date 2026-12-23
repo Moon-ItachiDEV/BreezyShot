@@ -203,7 +203,8 @@ impl Installateur {
                     ui.dire(Msg::Installe);
                 }
             }
-            (1, _) => {
+            (1, true) => titre(ui, "Désinstallation…", th.texte),
+            (1, false) => {
                 let l = 336.0;
                 let b = rect(milieu - l / 2.0, y + 18.0, l, 6.0);
                 ui.t.arrondi(b, 3.0, th.sillon);

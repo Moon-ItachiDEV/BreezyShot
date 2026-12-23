@@ -40,7 +40,7 @@ impl App {
         if let Some(v) = self.editeur() {
             // Un seul éditeur : la capture suivante attend que celle-ci soit rangée.
             if !v.demande_fermer() {
-                self.a_ouvrir = Some(AOuvrir { image, doc, ms });
+                self.a_ouvrir.push_back(AOuvrir { image, doc, ms });
                 self.effets.push(Effet::Devant(Fen::Editeur));
                 return;
             }
@@ -69,7 +69,7 @@ impl App {
     pub(super) fn editeur_ferme(&mut self, v: Editeur) {
         self.outils = v.main;
         self.jeton_lecture = None;
-        if let Some(a) = self.a_ouvrir.take() {
+        if let Some(a) = self.a_ouvrir.pop_front() {
             self.ouvre_editeur(a.image, a.doc, a.ms);
         }
     }
@@ -96,24 +96,14 @@ impl App {
                 v.commence_sortie(Bouton::Glisser);
                 self.rend(Export::Glisser);
             }
-            Sortie::EnregistrerSous => {
+            Sortie::EnregistrerSous | Sortie::Breezy => {
                 v.commence_sortie(Bouton::Enregistrer);
                 let (dossier, nom) = (self.dossier_images(), self.nom_fichier(ms));
                 self.effets.push(Effet::EnregistreSous {
                     dossier,
                     nom,
-                    format: self.reglages.format,
+                    format: (s != Sortie::Breezy).then_some(self.reglages.format),
                 });
-            }
-            Sortie::Breezy => {
-                v.commence_sortie(Bouton::Enregistrer);
-                let (base, notes) = (v.base.clone(), v.h.doc.json());
-                let (d, nom) = (self.dossier_images(), self.nom_fichier(ms));
-                self.effets.push(Effet::Fil(Box::new(move || {
-                    let r = breezy::ecrire(&base, &notes)
-                        .and_then(|o| fichiers::ecrit_libre(&d, &nom, "breezy", &o));
-                    Ev::Enregistre(ICI, r)
-                })));
             }
             Sortie::Texte => {
                 let jeton = self.jeton();
@@ -121,8 +111,7 @@ impl App {
                 self.jeton_lecture = Some(jeton);
                 let Some(v) = self.editeur() else { return };
                 v.lecture = editeur::Lecture::commence(t);
-                let base = v.base.clone();
-                self.effets.push(Effet::Lit(jeton, base));
+                self.rend(Export::Lire(jeton));
             }
             Sortie::CopierTexte => {
                 let t = std::mem::take(&mut v.texte_copie);
@@ -136,20 +125,40 @@ impl App {
     /// Fait l'image telle qu'on la voit. Sans annotation, c'est la capture elle-même.
     fn rend(&mut self, e: Export) {
         let Some(v) = self.editeur() else { return };
-        let r = v.rendue.take();
-        if v.h.doc.vierge() {
-            let i = v.base.clone();
-            self.rendue(e, Some(i));
-        } else if let Some((cmds, l, h)) = r {
-            self.effets.push(Effet::Rendu(e, cmds, l, h));
+        match v.rendue.take() {
+            Some((cmds, l, h)) if !v.h.doc.vierge() => {
+                self.effets.push(Effet::Rendu(e, cmds, l, h));
+            }
+            _ => {
+                let i = v.base.clone();
+                self.rendue(e, Some(i));
+            }
         }
     }
 
+    /// L'extension choisie fait le format.
     pub(super) fn sous(&mut self, c: Option<PathBuf>) {
-        match c {
-            Some(c) => self.rend(Export::Sous(c)),
-            None => self.fini(Bouton::Enregistrer, false),
+        let Some(c) = c else {
+            return self.fini(Bouton::Enregistrer, false);
+        };
+        if !c
+            .extension()
+            .is_some_and(|e| e.eq_ignore_ascii_case("breezy"))
+        {
+            return self.rend(Export::Sous(c));
         }
+        if !self.pro() {
+            self.fini(Bouton::Enregistrer, false);
+            return self.ouvre_reglages(true);
+        }
+        let Some(v) = self.editeur() else { return };
+        let (base, notes) = (v.base.clone(), v.h.doc.json());
+        self.effets.push(Effet::Fil(Box::new(move || {
+            let d = c.parent().unwrap_or(Path::new(""));
+            let r = breezy::ecrire(&base, &notes)
+                .and_then(|o| fichiers::remplace(&c, &o).map_err(|e| fichiers::cause(&e, d)));
+            Ev::Enregistre(ICI, r.map(|_| c))
+        })));
     }
 
     fn fini(&mut self, b: Bouton, ok: bool) {
@@ -164,6 +173,9 @@ impl App {
             return;
         };
         let Some(i) = i else {
+            if let Export::Lire(jeton) = e {
+                return self.lu(jeton, Err("L'image n'a pas pu être rendue.".into()));
+            }
             let (b, texte) = match e {
                 Export::Copier { .. } => (Bouton::Copier, "Impossible de copier"),
                 Export::Epingler => (Bouton::Epingler, "Impossible d'épingler la capture"),
@@ -174,8 +186,12 @@ impl App {
             self.erreur(texte, "L'image n'a pas pu être rendue.", false);
             return;
         };
-        let s = Source::de(i.clone());
+        if let Export::Lire(jeton) = e {
+            return self.effets.push(Effet::Lit(jeton, i));
+        }
+        let s = Source::de(i);
         match e {
+            Export::Lire(_) => {}
             Export::Copier { ferme } => self
                 .effets
                 .push(Effet::Copie(Pour::Editeur { ferme }, Contenu::Image(s))),

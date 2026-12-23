@@ -95,19 +95,19 @@ impl Gpu {
         }
     }
 
+    pub fn perdue(&self) -> bool {
+        unsafe { self.d3d.GetDeviceRemovedReason() }.is_err()
+    }
+    /// Faux si les écrans ou les cartes ont changé depuis : DXGI garde ce qu'il a lu.
+    pub fn a_jour(&self) -> bool {
+        !self.perdue() && unsafe { self.usine.IsCurrent() }.as_bool()
+    }
+
     /// Rend à la carte ce que l'app ne montre plus.
-    pub fn repose(&self, c: bool, t: bool) {
+    pub fn repose(&self) {
         unsafe {
-            if c {
-                self.d2d.ClearResources(0);
-            }
-            if let Ok(d) = self.d3d.cast::<IDXGIDevice3>().and_then(|d| {
-                if t {
-                    Ok(d)
-                } else {
-                    Err(windows::core::Error::empty())
-                }
-            }) {
+            self.d2d.ClearResources(0);
+            if let Ok(d) = self.d3d.cast::<IDXGIDevice3>() {
                 d.Trim();
             }
         }
@@ -116,7 +116,7 @@ impl Gpu {
 
 pub struct Surface {
     chaine: IDXGISwapChain1,
-    _cible: IDCompositionTarget,
+    _cible: Option<IDCompositionTarget>,
     _visuel: IDCompositionVisual,
     pub l: u32,
     pub h: u32,
@@ -149,13 +149,20 @@ impl Surface {
             g.dcomp.Commit()?;
             Ok(Surface {
                 chaine,
-                _cible: cible,
+                _cible: Some(cible),
                 _visuel: visuel,
                 l: l.max(1),
                 h: h.max(1),
                 toile: None,
             })
         }
+    }
+
+    /// Une fenêtre n'a qu'une cible : l'ancienne part avant la nouvelle.
+    pub fn refait(&mut self, g: &Gpu, hwnd: HWND, l: u32, h: u32) -> Res<()> {
+        self._cible = None;
+        *self = Surface::new(g, hwnd, l, h)?;
+        Ok(())
     }
 
     pub fn taille(&mut self, l: u32, h: u32) -> Res<()> {

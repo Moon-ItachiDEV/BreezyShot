@@ -91,7 +91,7 @@ jobs:
           - nom: installation
             scenarios: navigateur installe
           - nom: suites
-            scenarios: epingle breezy pause molette
+            scenarios: touches epingle breezy pause molette
           - nom: thème et échelle
             scenarios: sombre echelle
     defaults:
@@ -133,7 +133,13 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          & app/examples/essai_windows.exe --mesure repos app/breezyshot.exe
+          # Seule la dernière version Tauri sert de repère : la publication ne la supprime pas.
+          gh release download v0.8.5-essai --repo $env:GITHUB_REPOSITORY --pattern '*.exe' --dir ancienne
+          Get-ChildItem ancienne/*.exe | Rename-Item -NewName breezyshot.exe
+          foreach ($tour in 1..2) {
+            & app/examples/essai_windows.exe --mesure '0.8.5' ancienne/breezyshot.exe
+            & app/examples/essai_windows.exe --mesure 'neuve' app/breezyshot.exe
+          }
 
   publier:
     name: Version d'essai (pré-version GitHub)

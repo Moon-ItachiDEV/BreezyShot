@@ -5,7 +5,8 @@
 use super::registre::{self, UTILISATEUR};
 use super::{connu, dossier_essai, hote, interne, large, systeme, Interne, Res};
 use crate::app::{Ev, EvInstallation};
-use crate::modele::{fichiers::cause, temps};
+use crate::modele::fichiers::{cause, version};
+use crate::modele::temps;
 use std::io::{self, Write};
 use std::path::{Path, PathBuf};
 use std::time::{Duration, Instant};
@@ -87,7 +88,7 @@ pub fn lance(retire: bool) {
 // ---------------------------------------------------------------- outils
 
 /// Recommence tant qu'un antivirus ou l'app qui se ferme tient le fichier.
-fn insiste<T>(mut f: impl FnMut() -> io::Result<T>) -> io::Result<T> {
+pub fn insiste<T>(mut f: impl FnMut() -> io::Result<T>) -> io::Result<T> {
     let debut = Instant::now();
     loop {
         match f() {
@@ -201,6 +202,11 @@ fn types_changes() {
 
 fn pose() -> Result<(), String> {
     let p = places();
+    let posee = registre::lit_texte(UTILISATEUR, &p.cle, "DisplayVersion");
+    let posee = posee.filter(|_| p.exe.exists());
+    if let Some(v) = posee.filter(|v| version(v) > version(env!("CARGO_PKG_VERSION"))) {
+        return Err(format!("La version {v}, plus récente, est déjà installée."));
+    }
     let source = std::env::current_exe().map_err(|e| cause(&e, &p.dossier))?;
     let octets = std::fs::read(&source).map_err(|e| cause(&e, &p.dossier))?;
     let total = octets.len() as u64;

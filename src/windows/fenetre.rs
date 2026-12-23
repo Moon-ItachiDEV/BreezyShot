@@ -29,6 +29,8 @@ pub enum Arrivee {
         double: bool,
         droit: bool,
     },
+    /// Le bouton du milieu, enfoncé ou relâché.
+    Milieu(Pt, bool),
     Molette(Pt),
     Frappe(Frappe),
     Saisie(String),
@@ -58,6 +60,7 @@ pub struct Fenetre {
     pub reveil: Option<f64>,
     pub souris: Option<Pt>,
     pub bouton: bool,
+    pub milieu: bool,
     pub curseur: Curseur,
     solides: Vec<RectPx>,
     pub rendu: f64,
@@ -215,6 +218,7 @@ impl Fenetre {
                 reveil: None,
                 souris: None,
                 bouton: false,
+                milieu: false,
                 curseur: Curseur::Fleche,
                 solides: Vec::new(),
                 rendu: 0.0,
@@ -458,6 +462,16 @@ unsafe extern "system" fn procedure(h: HWND, m: u32, w: WPARAM, l: LPARAM) -> LR
             }
         }
         WM_RBUTTONUP => dit(souris(false, false, false, true)),
+        WM_MBUTTONDOWN | WM_MBUTTONDBLCLK => {
+            unsafe { SetCapture(h) };
+            dit(Arrivee::Milieu(en(), true));
+        }
+        WM_MBUTTONUP => {
+            dit(Arrivee::Milieu(en(), false));
+            unsafe {
+                let _ = ReleaseCapture();
+            }
+        }
         WM_MOUSEWHEEL | WM_MOUSEHWHEEL => {
             let d = ((w.0 >> 16) & 0xFFFF) as i16 as f32 / 120.0 * 96.0;
             dit(Arrivee::Molette(if m == WM_MOUSEWHEEL {
@@ -479,9 +493,10 @@ unsafe extern "system" fn procedure(h: HWND, m: u32, w: WPARAM, l: LPARAM) -> LR
         }
         WM_KEYDOWN | WM_SYSKEYDOWN => {
             let vk = VIRTUAL_KEY(w.0 as u16);
+            let mods = clavier::mods();
             let r = Frappe {
-                touche: clavier::touche(vk),
-                mods: clavier::mods(),
+                touche: clavier::tapee(vk, mods),
+                mods,
                 repete: l.0 & (1 << 30) != 0,
             };
             // Alt+F4 et Alt+Espace restent à Windows.

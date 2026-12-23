@@ -8,6 +8,7 @@ use crate::geo::pt;
 use crate::modele::fichiers;
 use crate::pixels::Pixels;
 use crate::ui::{Frappe, Mods, Touche};
+use crate::vues::editeur::Bouton;
 
 const CTRL: Mods = Mods { ctrl: true, ..RIEN };
 
@@ -78,15 +79,17 @@ fn un_fichier_breezy_garde_les_notes() {
     let mut h = dans_l_editeur("breezy");
     fleche(&mut h);
     let notes = editeur(&h).h.doc.json();
+    let c = h.app.dossiers.temp.join("choisi.breezy");
+    std::fs::create_dir_all(c.parent().unwrap()).unwrap();
+    h.sous = Some(c.clone());
     h.app.sortie_editeur(Sortie::Breezy);
     h.attend(0.1);
-    let d = h.app.dossier_images();
-    let c = std::fs::read_dir(&d).unwrap().flatten().next().unwrap();
-    assert_eq!(c.path().extension().unwrap(), "breezy");
-    h.app.sortie_editeur(Sortie::Fermer);
+    assert!(c.exists());
+    // Enregistré, il se ferme sans rien demander.
+    h.ev(Ev::FermeDemande(Fen::Editeur));
     h.attend(0.5);
     assert!(!h.ouvertes.contains(&Fen::Editeur));
-    h.ev(Ev::Ouvre(c.path()));
+    h.ev(Ev::Ouvre(c));
     h.attend(0.3);
     assert_eq!(editeur(&h).h.doc.json(), notes);
 }
@@ -242,9 +245,12 @@ fn une_video_se_prepare_tourne_et_se_range() {
             OrdreFilm::Micro(true)
         ]
     );
-    // Le même raccourci arrête ; une capture reste possible pendant ce temps.
-    h.action(Action::PleinEcran);
-    assert_eq!(h.copies.len(), 1);
+    // Rien d'autre ne vient se poser sur l'image ; le même raccourci arrête.
+    for a in [Action::PleinEcran, Action::Barre, Action::Defilante] {
+        h.action(a);
+    }
+    assert!(h.copies.is_empty() && h.defiles.is_empty());
+    assert!(!h.ouvertes.contains(&Fen::Barre));
     h.action(Action::Video);
     h.action(Action::Video);
     let arrets = h.films.iter().filter(|o| **o == OrdreFilm::Arrete).count();
@@ -303,11 +309,14 @@ fn une_page_defile_puis_se_copie() {
     h.attend(0.3);
     assert!(h.ouvertes.contains(&Fen::Mot));
     h.ev(Ev::Defile(EvDefile::TropVite(false)));
-    h.action(Action::Defilante);
+    h.action(Action::Video);
+    assert!(h.films.is_empty() && h.echap && h.entree);
+    h.ev(Ev::Entree);
     assert_eq!(h.defiles.last(), Some(&OrdreDefile::Termine));
     let i = Pixels::uni(301, 2400, hex(0xAACCEE)).partage();
     h.ev(Ev::Defile(EvDefile::Fini(Some(i))));
     assert_eq!(h.derniere_image().h, 2400);
+    assert!(!h.echap && !h.entree, "les touches sont rendues");
     h.attend(1.0);
     assert_eq!(h.ouvertes, BTreeSet::from([Fen::Vignettes]));
 }
@@ -403,4 +412,259 @@ fn un_ecran_debranche_n_oublie_personne() {
     h.action(Action::Zone);
     h.tire(V, (10.0, 10.0), (59.0, 59.0));
     assert_eq!(h.derniere_image().l, 50);
+}
+
+#[test]
+fn deux_captures_de_suite_gardent_leurs_vignettes() {
+    let mut h = Hote::new("suite");
+    for _ in 0..2 {
+        h.action(Action::PleinEcran);
+        h.attend(0.05);
+    }
+    h.attend(1.0);
+    let Some(Vue::Vignettes(v)) = h.app.vues.get(&Fen::Vignettes) else {
+        panic!("pas de vignettes")
+    };
+    assert_eq!(v.cartes.len(), 2);
+    assert!(v.cartes.iter().all(|c| !c.attendue()), "chacune se voit");
+}
+
+#[test]
+fn quitter_fait_les_suppressions_en_attente() {
+    let mut h = Hote::pro("quitter");
+    h.app.reglages.enregistrer = true;
+    for _ in 0..2 {
+        h.action(Action::PleinEcran);
+        h.attend(1.0);
+        std::thread::sleep(std::time::Duration::from_millis(5));
+    }
+    let (images, recents) = (h.app.dossiers.images.clone(), h.app.dossiers.recents());
+    assert_eq!((compte(&images), compte(&recents)), (2, 2));
+    let id = *h.app.prises.keys().next().unwrap();
+    h.app.geste_carte(id, Geste::Supprimer);
+    h.attend(0.5);
+    h.action(Action::Quitter);
+    assert!(h.quitte);
+    assert_eq!((compte(&images), compte(&recents)), (1, 1));
+}
+
+#[test]
+fn trop_de_vignettes_une_suppression_en_attente_se_fait() {
+    let mut h = Hote::new("trop");
+    h.app.reglages.enregistrer = true;
+    h.app.reglages.vignette_duree = 0;
+    h.action(Action::PleinEcran);
+    h.attend(1.0);
+    let id = *h.app.prises.keys().next().unwrap();
+    h.app.geste_carte(id, Geste::Supprimer);
+    for _ in 0..4 {
+        h.action(Action::PleinEcran);
+        h.attend(0.6);
+    }
+    assert_eq!(
+        compte(&h.app.dossiers.images),
+        4,
+        "poussée dehors, elle part aussi"
+    );
+}
+
+#[test]
+fn l_icone_ouvre_et_ferme_le_menu() {
+    let mut h = Hote::new("icone");
+    let clic = |h: &mut Hote| h.ev(Ev::Icone { x: 780, y: 580 });
+    clic(&mut h);
+    h.attend(0.5);
+    assert!(h.ouvertes.contains(&Fen::Menu));
+    // Le clic lui prend d'abord le clavier : le menu se ferme, et reste fermé.
+    h.ev(Ev::FocusPerdu(Fen::Menu));
+    h.attend(0.1);
+    clic(&mut h);
+    h.attend(0.5);
+    assert!(!h.ouvertes.contains(&Fen::Menu));
+    clic(&mut h);
+    assert!(h.ouvertes.contains(&Fen::Menu));
+    // Relancer l'app montre la barre, deux fois plutôt qu'une.
+    for _ in 0..2 {
+        h.ev(Ev::Relance);
+        h.attend(0.5);
+        assert!(h.ouvertes.contains(&Fen::Barre) && !h.ouvertes.contains(&Fen::Menu));
+    }
+}
+
+#[test]
+fn un_film_s_arrete_quand_la_session_se_verrouille() {
+    let mut h = Hote::pro("verrou");
+    h.action(Action::Video);
+    h.tire(V, (100.0, 100.0), (400.0, 300.0));
+    h.ev(Ev::Verrouillee);
+    assert_eq!(
+        h.films.last(),
+        Some(&OrdreFilm::Jette),
+        "rien n'était filmé"
+    );
+    h.attend(1.0);
+    h.action(Action::Video);
+    h.tire(V, (100.0, 100.0), (400.0, 300.0));
+    h.attend(3.3);
+    h.ev(Ev::Film(EvFilm::Parti));
+    h.attend(1.0);
+    h.ev(Ev::Verrouillee);
+    assert_eq!(h.films.last(), Some(&OrdreFilm::Arrete));
+}
+
+#[test]
+fn choisir_deplacer_et_supprimer_plusieurs_annotations() {
+    let mut h = dans_l_editeur("plusieurs");
+    let c = milieu(&h, Fen::Editeur);
+    let e = Fen::Editeur;
+    h.tire(e, (c.0 - 120.0, c.1 - 80.0), (c.0 - 40.0, c.1 - 60.0));
+    h.tire(e, (c.0 - 120.0, c.1 + 40.0), (c.0 - 40.0, c.1 + 60.0));
+    let places = |h: &Hote| -> Vec<(f32, f32)> {
+        let l = editeur(h).h.doc.objets.iter();
+        l.map(|o| (o.cadre().x, o.cadre().y)).collect()
+    };
+    assert_eq!(places(&h).len(), 2);
+    h.touche(e, Touche::Car('A'), CTRL);
+    let avant = places(&h);
+    h.touche(e, Touche::Droite, Mods { maj: true, ..RIEN });
+    for (a, b) in avant.iter().zip(places(&h)) {
+        assert!((b.0 - a.0 - 10.0).abs() < 0.01 && (b.1 - a.1).abs() < 0.01);
+    }
+    h.touche(e, Touche::Car('D'), CTRL);
+    assert_eq!(places(&h).len(), 4);
+    h.touche(e, Touche::Suppr, RIEN);
+    assert_eq!(places(&h).len(), 2, "seules les copies étaient choisies");
+    // Poussées loin, elles restent à portée.
+    h.touche(e, Touche::Car('A'), CTRL);
+    for _ in 0..200 {
+        h.touche(e, Touche::Gauche, Mods { maj: true, ..RIEN });
+    }
+    let doc = &editeur(&h).h.doc;
+    let k = doc.cadre().en_rect();
+    let b = doc
+        .objets
+        .iter()
+        .map(|o| o.cadre())
+        .reduce(|a, b| a.union(&b));
+    assert!(b.unwrap().droite() > k.x + 1.0, "{b:?}");
+    // Rien ne se crée hors de l'image.
+    let n = doc.objets.len();
+    h.tire(e, (12.0, c.1), (40.0, c.1 + 30.0));
+    assert_eq!(editeur(&h).h.doc.objets.len(), n);
+}
+
+#[test]
+fn le_fond_s_ouvre_sans_se_poser() {
+    let mut h = dans_l_editeur("fond");
+    let e = Fen::Editeur;
+    h.touche(e, Touche::Car('F'), RIEN);
+    h.attend(0.3);
+    assert!(editeur(&h).h.doc.fond.is_none());
+    assert!(editeur(&h).main.outil == crate::vues::editeur::Outil::Fond);
+    h.ev(Ev::FermeDemande(e));
+    h.attend(0.5);
+    h.action(Action::PleinEcran);
+    h.attend(1.0);
+    assert!(editeur(&h).main.outil != crate::vues::editeur::Outil::Fond);
+}
+
+#[test]
+fn epingler_n_est_pas_enregistrer() {
+    let mut h = dans_l_editeur("garder");
+    fleche(&mut h);
+    h.app.sortie_editeur(Sortie::Epingler);
+    h.attend(0.1);
+    h.ev(Ev::FermeDemande(Fen::Editeur));
+    h.attend(0.3);
+    assert!(
+        h.ouvertes.contains(&Fen::Editeur),
+        "les notes ne sont nulle part"
+    );
+}
+
+#[test]
+fn une_touche_tenue_n_enregistre_qu_une_fois() {
+    let mut h = dans_l_editeur("tenue");
+    fleche(&mut h);
+    let avant = compte(&h.app.dossiers.images);
+    for repete in [false, true, true, true] {
+        h.t += 0.03;
+        let f = Frappe {
+            touche: Touche::Car('S'),
+            mods: CTRL,
+            repete,
+        };
+        h.passe(
+            Fen::Editeur,
+            Entrees {
+                frappes: vec![f],
+                mods: CTRL,
+                ..Default::default()
+            },
+        );
+    }
+    assert_eq!(compte(&h.app.dossiers.images), avant + 1);
+}
+
+#[test]
+fn ce_qui_est_masque_ne_se_lit_pas() {
+    let mut h = dans_l_editeur("masque");
+    let nue = editeur(&h).base.clone();
+    let bouton = h.app.memoires[&Fen::Editeur]
+        .place(crate::ui::id(("sortie", Bouton::Texte)))
+        .unwrap()
+        .centre();
+    h.clic(Fen::Editeur, bouton.x, bouton.y);
+    h.attend(1.0);
+    assert_eq!(h.lues.last().unwrap().o, nue.o);
+    fleche(&mut h);
+    // Un fond ne déplace pas les mots.
+    if let Some(Vue::Editeur(v)) = h.app.vues.get_mut(&Fen::Editeur) {
+        v.h.fait(|d| d.fond = Some(Default::default()));
+    }
+    h.clic(Fen::Editeur, bouton.x, bouton.y);
+    h.attend(0.2);
+    let lue = h.lues.last().unwrap();
+    assert_eq!((lue.l, lue.h), (nue.l, nue.h));
+    assert_ne!(lue.o, nue.o, "l'image lue porte les annotations");
+}
+
+#[test]
+fn entree_pose_le_texte_et_echap_l_abandonne() {
+    let mut h = dans_l_editeur("saisie");
+    let e = Fen::Editeur;
+    let c = milieu(&h, e);
+    let tape = |h: &mut Hote, t: &str| {
+        h.t += 0.02;
+        h.passe(
+            e,
+            Entrees {
+                saisie: t.into(),
+                ..Default::default()
+            },
+        );
+    };
+    h.touche(e, Touche::Car('T'), RIEN);
+    h.clic(e, c.0, c.1);
+    tape(&mut h, "un");
+    h.touche(e, Touche::Entree, Mods { maj: true, ..RIEN });
+    tape(&mut h, "deux");
+    h.touche(e, Touche::Entree, RIEN);
+    h.attend(0.1);
+    let textes = |h: &Hote| -> Vec<String> {
+        let l = editeur(h).h.doc.objets.iter();
+        l.filter_map(|o| match &o.corps {
+            crate::editeur::document::Corps::Texte { texte, .. } => Some(texte.clone()),
+            _ => None,
+        })
+        .collect()
+    };
+    assert_eq!(textes(&h), ["un\ndeux"]);
+    h.clic(e, c.0 - 150.0, c.1 - 90.0);
+    h.clic(e, c.0 - 150.0, c.1 - 90.0);
+    tape(&mut h, "oubli");
+    h.touche(e, Touche::Echap, RIEN);
+    h.attend(0.1);
+    assert_eq!(textes(&h), ["un\ndeux"], "Échap ne garde rien");
+    assert!(h.ouvertes.contains(&e));
 }

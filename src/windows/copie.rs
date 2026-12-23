@@ -31,7 +31,16 @@ pub fn prepare(c: &Contenu) -> Result<Prete, String> {
             }
             v.push((DIB, formats::dib(&p)));
         }
-        Contenu::Texte(t) => {
+        Contenu::Texte(t) | Contenu::Secret(t) => {
+            if matches!(c, Contenu::Secret(_)) {
+                let non = || 0u32.to_le_bytes().to_vec();
+                v.push((
+                    format(w!("ExcludeClipboardContentFromMonitorProcessing")),
+                    non(),
+                ));
+                v.push((format(w!("CanIncludeInClipboardHistory")), non()));
+                v.push((format(w!("CanUploadToCloudClipboard")), non()));
+            }
             let t = t.replace("\r\n", "\n").replace('\n', "\r\n");
             v.push((
                 TEXTE,
