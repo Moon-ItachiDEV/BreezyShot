@@ -102,6 +102,7 @@ la dernière a abouti, et demande d'abord si des annotations ne sont sorties nul
 | Essais réels | Windows | `essai_windows <breezyshot.exe> <dossier> [scénario…]` |
 | Mesures | Windows | `essai_windows --mesure <nom> <breezyshot.exe>` |
 | Mise à jour | Windows | `essai_windows … migration`, l'ancien exe dans `BREEZYSHOT_ANCIENNE` |
+| Aux vraies places du compte | CI seulement | `essai_windows … vrai`, même variable |
 
 `BREEZYSHOT_DOSSIER_ESSAI=<dossier>` déplace réglages, images, journal, registre et programmes dans
 ce dossier : l'app installée n'est pas touchée. Ses fenêtres s'y laissent photographier, sauf avec

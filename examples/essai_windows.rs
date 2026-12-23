@@ -49,6 +49,8 @@ mod essai {
         k: f32,
         /// Les fenêtres de l'app hors des captures, comme chez l'utilisateur.
         exclues: bool,
+        /// Sans dossier d'essai : l'app écrit aux vraies places du compte Windows.
+        vrai: bool,
     }
 
     /// Attend sans figer les fenêtres de l'essai : Windows remplace une fenêtre qui ne répond
@@ -88,6 +90,7 @@ mod essai {
                 .unwrap_or(rect_px(0, 0, 1024, 768)),
             k: 1.0,
             exclues: false,
+            vrai: false,
         };
         if mesure {
             b.mesure(&a[1]);
@@ -110,6 +113,7 @@ mod essai {
             ("navigateur", Banc::navigateur),
             ("installe", Banc::installe),
             ("migration", Banc::migration),
+            ("vrai", Banc::vrai),
             ("epingle", Banc::epingle),
             ("breezy", Banc::breezy),
             ("pause", Banc::pause),
@@ -240,7 +244,10 @@ mod essai {
         }
         fn commande(&self, args: &[&str]) -> Command {
             let mut c = Command::new(&self.exe);
-            c.args(args).env("BREEZYSHOT_DOSSIER_ESSAI", &self.essai);
+            c.args(args);
+            if !self.vrai {
+                c.env("BREEZYSHOT_DOSSIER_ESSAI", &self.essai);
+            }
             if self.exclues {
                 c.env("BREEZYSHOT_ESSAI_EXCLUES", "1");
             }
@@ -1211,6 +1218,201 @@ mod essai {
             let ok = attend(4000, || centre().is_none());
             self.verifie("--quitter arrête l'app installée", ok, "");
             self.exe = neuve;
+        }
+
+        /// Aux vraies places, comme chez quelqu'un qui a la 0.8.5, sa licence, ses réglages et une
+        /// capture : l'installateur, l'app, puis le retrait.
+        fn vrai(&mut self) {
+            if std::env::var_os("CI").is_none() {
+                return self.dit("aux vraies places : seulement sur une machine jetable");
+            }
+            let Ok(ancienne) = std::env::var("BREEZYSHOT_ANCIENNE") else {
+                return self.dit("aucune ancienne version à remplacer");
+            };
+            let place = |v: &str, reste: &str| {
+                PathBuf::from(std::env::var_os(v).unwrap_or_default()).join(reste)
+            };
+            let pose = place("LOCALAPPDATA", r"Programs\BreezyShot\breezyshot.exe");
+            let programme = place("USERPROFILE", r"Downloads\BreezyShot-essai.exe");
+            let reglages = place("APPDATA", r"BreezyShot\reglages.json");
+            let licence = place("APPDATA", r"BreezyShot\licence.txt");
+            let lien = place(
+                "APPDATA",
+                r"Microsoft\Windows\Start Menu\Programs\BreezyShot.lnk",
+            );
+            let navigateur = place("LOCALAPPDATA", "dev.breezyshot.desktop");
+            for (de, vers) in [
+                (PathBuf::from(ancienne), &pose),
+                (self.exe.clone(), &programme),
+            ] {
+                let _ = std::fs::create_dir_all(vers.parent().unwrap_or(vers));
+                if let Err(e) = std::fs::copy(de, vers) {
+                    return self.verifie("les deux versions en place", false, e);
+                }
+            }
+            let _ = std::fs::create_dir_all(reglages.parent().unwrap_or(&reglages));
+            let _ = std::fs::write(
+                &reglages,
+                r#"{"version":9,"animations":"normales","demarrer_avec_systeme":true,
+                "vignette":{"afficher":true,"coin":"bas_droite","duree_s":20},
+                "historique":{"gardes":200}}"#,
+            );
+            let _ = std::fs::write(&licence, include_str!("../essais/licence-essai.txt"));
+            let taille = |p: &Path| std::fs::metadata(p).map(|m| m.len()).unwrap_or(0);
+            let lit = |cle: &str, nom: &str| {
+                registre::lit_texte(
+                    registre::UTILISATEUR,
+                    &format!(r"Software\Microsoft\Windows\CurrentVersion\{cle}"),
+                    nom,
+                )
+                .unwrap_or_default()
+            };
+
+            // La 0.8.5 prend une capture.
+            self.vrai = true;
+            let neuve = std::mem::replace(&mut self.exe, pose.clone());
+            let mut vieille = self.commande(&["--discret"]).spawn().expect("0.8.5");
+            let pid = vieille.id();
+            let mire = Mire::new();
+            let z = rect_px(mire.r.x + 40, mire.r.y + 60, 300, 180);
+            let ok = attend(30_000, || {
+                touches(&[VK_CONTROL, VK_SHIFT, VIRTUAL_KEY(b'1' as u16)]);
+                attend(400, || plein_ecran(pid, &self.ecran))
+            });
+            self.verifie("la 0.8.5 tourne aux vraies places", ok, "");
+            dors(1500);
+            let avant = sequence();
+            self.zone(z);
+            let i = self.image_copiee(avant).map(|i| (i.l, i.h));
+            self.verifie("elle capture", i.is_some(), format!("{i:?}"));
+            dors(2500);
+
+            // L'installateur neuf, depuis les téléchargements.
+            self.exe = programme.clone();
+            let mut i = self.commande(&[]).spawn().expect("installateur");
+            let pid = i.id();
+            attend(6000, || !visibles(pid).is_empty());
+            dors(1300);
+            if let Some(r) = visibles(pid).first() {
+                souris(r.x + r.l / 2, r.y + 405);
+                dors(150);
+                clic();
+                souris(r.x + r.l / 2, r.y + 200);
+            }
+            let ok = attend(20_000, || taille(&pose) == taille(&neuve));
+            self.verifie(
+                "la neuve prend la place de la 0.8.5",
+                ok,
+                format!("{}", taille(&pose)),
+            );
+            let ok = attend(4000, || matches!(vieille.try_wait(), Ok(Some(_))));
+            self.verifie("la 0.8.5 s'est fermée", ok, "");
+            let _ = vieille.kill();
+            dors(1800);
+            touches(&[VK_RETURN]);
+            let ok = attend(8000, || {
+                matches!(i.try_wait(), Ok(Some(_))) && centre().is_some()
+            });
+            self.verifie("elle démarre", ok, "");
+            let _ = i.kill();
+            self.exe = pose.clone();
+            dors(900);
+            touches(&[VK_ESCAPE]);
+            dors(700);
+            let (version, retrait) = (
+                lit(r"Uninstall\BreezyShot", "DisplayVersion"),
+                lit(r"Uninstall\BreezyShot", "UninstallString"),
+            );
+            self.verifie(
+                "Windows la connaît",
+                version == env!("CARGO_PKG_VERSION") && retrait.contains("breezyshot.exe"),
+                format!("{version}, {retrait}"),
+            );
+            self.verifie("raccourci du menu Démarrer", lien.exists(), "");
+            self.verifie(
+                "le navigateur de la 0.8.5 est parti",
+                !navigateur.exists(),
+                format!("{navigateur:?}"),
+            );
+            self.verifie(
+                "elle démarre toujours avec Windows",
+                lit("Run", "BreezyShot").contains("--discret"),
+                lit("Run", "BreezyShot"),
+            );
+
+            // L'app installée, avec ce que la 0.8.5 a laissé.
+            souris(5, 5);
+            dors(300);
+            let modele = gel::par_windows(&z);
+            let avant = sequence();
+            touches(&[VK_CONTROL, VK_SHIFT, VIRTUAL_KEY(b'1' as u16)]);
+            self.zone(z);
+            let i = self.image_copiee(avant);
+            self.verifie(
+                "la zone est copiée au pixel près",
+                i.is_some() && i.map(|i| i.o) == modele.map(|i| i.o),
+                "",
+            );
+            dors(1000);
+            let mut pid = 0;
+            if let Some(h) = centre() {
+                unsafe { GetWindowThreadProcessId(h, Some(&mut pid)) };
+            }
+            let v = visibles(pid);
+            self.verifie(
+                "la vignette garde son coin",
+                v.iter().any(|r| r.x > self.ecran.l / 2),
+                format!("{v:?}"),
+            );
+            for (f, dit) in [
+                ("historique", "la licence ouvre l'historique"),
+                ("reglages", "les réglages s'ouvrent"),
+            ] {
+                self.fait(f);
+                let ok = attend(4000, || grande(&visibles(pid)).is_some());
+                self.verifie(dit, ok, "");
+                dors(1200);
+                self.photo(&format!("vrai-{f}"));
+                touches(&[VK_ESCAPE]);
+                dors(700);
+            }
+
+            // Le retrait garde ce qui est à l'utilisateur.
+            let mut i = self.commande(&["--desinstaller"]).spawn().expect("retrait");
+            let pid = i.id();
+            attend(6000, || !visibles(pid).is_empty());
+            dors(1200);
+            if let Some(r) = visibles(pid).iter().find(|r| r.l > 600) {
+                souris(r.x + r.l / 2 + 80, r.y + 405);
+                dors(150);
+                clic();
+            }
+            let ok = attend(15_000, || !pose.exists());
+            dors(1300);
+            let reste = [
+                lien.exists(),
+                pose.parent().is_some_and(|d| d.exists()),
+                !lit(r"Uninstall\BreezyShot", "DisplayVersion").is_empty(),
+                !lit("Run", "BreezyShot").is_empty(),
+            ];
+            self.verifie(
+                "tout est retiré",
+                ok && !reste.contains(&true),
+                format!("{reste:?}"),
+            );
+            self.verifie(
+                "les réglages et la licence restent",
+                reglages.exists() && licence.exists(),
+                "",
+            );
+            touches(&[VK_RETURN]);
+            attend(5000, || matches!(i.try_wait(), Ok(Some(_))));
+            let _ = i.kill();
+            drop(mire);
+            let journal = place("LOCALAPPDATA", r"BreezyShot\Journal\breezyshot.log");
+            self.dit(std::fs::read_to_string(journal).unwrap_or_default());
+            self.exe = neuve;
+            self.vrai = false;
         }
 
         // -------------------------------------------------------- mesures

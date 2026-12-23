@@ -168,7 +168,7 @@ jobs:
           BREEZYSHOT_ANCIENNE: ${{ github.workspace }}\ancienne\breezyshot.exe
         run: |
           New-Item -ItemType Directory -Force resultats | Out-Null
-          & app/examples/essai_windows.exe app/breezyshot.exe resultats migration
+          & app/examples/essai_windows.exe app/breezyshot.exe resultats migration vrai
       - name: Images des essais
         if: always()
         run: |
