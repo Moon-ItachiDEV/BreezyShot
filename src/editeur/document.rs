@@ -336,7 +336,9 @@ impl Objet {
         let mini = (4.0 / z).max(0.8);
         match &self.corps {
             Corps::Fleche { a, b, .. } | Corps::Ligne { a, b } => (*b - *a).norme() < mini,
-            Corps::Rectangle { r, .. } | Corps::Ellipse { r, .. } => r.l.max(r.h) < mini,
+            Corps::Rectangle { r, plein, .. } | Corps::Ellipse { r, plein } => {
+                r.l.max(r.h) < mini || (*plein && r.l.min(r.h) < 1.0)
+            }
             // Ceux-là ne couvrent rien s'ils sont plats ; fins, ils cachent encore une ligne.
             Corps::Masque { r, .. } | Corps::Projecteur { r, .. } => {
                 r.l.max(r.h) < mini || r.l.min(r.h) < 1.0
@@ -664,7 +666,12 @@ impl Objet {
                     kx = kx.max(ky);
                     ky = kx;
                 }
-                let (l, h) = ((o.l * kx).max(mini), (o.h * ky).max(mini));
+                let (mut l, mut h) = (o.l * kx, o.h * ky);
+                if !garde {
+                    // Une forme plate se rouvre aussi.
+                    (l, h) = ((p.x - fixe.x).abs(), (p.y - fixe.y).abs());
+                }
+                let (l, h) = (l.max(mini), h.max(mini));
                 // Le tracé reste du côté de la pointe, calé sur le coin opposé.
                 let n = rect(
                     if p.x < fixe.x { fixe.x - l } else { fixe.x },
@@ -674,6 +681,13 @@ impl Objet {
                 );
                 let (sx, sy) = (n.l / o.l.max(1.0), n.h / o.h.max(1.0));
                 self.chaque_point(&|w| pt(n.x + (w.x - o.x) * sx, n.y + (w.y - o.y) * sy));
+                if let Corps::Rectangle { r, .. }
+                | Corps::Ellipse { r, .. }
+                | Corps::Masque { r, .. }
+                | Corps::Projecteur { r, .. } = &mut self.corps
+                {
+                    *r = n;
+                }
                 let k = (sx * sy).sqrt();
                 self.gommes.iter_mut().for_each(|g| g.largeur *= k);
             }

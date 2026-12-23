@@ -123,7 +123,7 @@ pub struct App {
     film: Option<film::Film>,
     defile: Option<film::Defile>,
     /// Épingle prise à la souris : où était le pointeur, où était son coin.
-    prise: Option<(u32, (i32, i32), crate::geo::Pt)>,
+    prise: Option<(u32, (i32, i32))>,
     /// Captures de l'historique en route vers le presse-papiers, un dossier ou une autre app.
     gardes_en_main: BTreeMap<u32, garde::EnMain>,
     /// On quitte dès que l'éditeur se ferme.

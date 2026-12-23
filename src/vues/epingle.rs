@@ -18,8 +18,9 @@ const ZOOM: (f32, f32) = (0.1, 4.0);
 const OPACITE_MIN: f32 = 0.25;
 /// Agrandie, l'image ne dépasse pas cette taille, en pixels.
 const COTE_MAX: f32 = 6000.0;
-/// Direct3D ne dessine pas de fenêtre plus grande.
+/// Direct3D ne dessine pas de fenêtre plus grande ; les vieilles cartes s'arrêtent avant.
 const FENETRE_MAX: f32 = 16_384.0;
+const FENETRE_SURE: f32 = 8192.0;
 
 pub struct Epingle {
     pub image: Image,
@@ -89,7 +90,14 @@ impl Epingle {
         if let Some(a) = avant.filter(|a| a.union(&juste) == *a) {
             return a;
         }
-        let avance = |cote: f32| (cote * 0.22).min((FENETRE_MAX - 2.0 - cote) / 2.0).max(0.0);
+        let avance = |cote: f32| {
+            let max = if cote + 2.0 < FENETRE_SURE {
+                FENETRE_SURE
+            } else {
+                FENETRE_MAX
+            };
+            (cote * 0.22).min((max - 2.0 - cote) / 2.0).max(0.0)
+        };
         RectPx::de_rect(&r.marges(-avance(r.l), -avance(r.h)))
     }
 
@@ -131,7 +139,12 @@ impl Epingle {
         if (self.vu - self.zoom).abs() < 0.0008 {
             self.vu = self.zoom;
         }
-        let r = ici(self.a(self.vu));
+        let mut r = ici(self.a(self.vu));
+        if self.vu == self.zoom {
+            // Posée, elle tombe sur la grille des pixels : à 100 %, elle est nette.
+            let p = |v: f32| (v * k).round() / k;
+            r = rect(p(r.x), p(r.y), p(r.l), p(r.h));
+        }
 
         let a = self.presence.joue(ui);
         let part = self.presence.part();

@@ -126,17 +126,15 @@ impl App {
             return;
         };
         if debut {
-            self.prise = Some((id, p, v.coin()));
+            self.prise = Some((id, p));
             return;
         }
-        let Some((i, de, coin)) = self.prise else {
-            return;
-        };
-        if i == id {
-            v.deplace(pt(
-                coin.x + (p.0 - de.0) as f32,
-                coin.y + (p.1 - de.1) as f32,
-            ));
+        // Pas à pas : l'image peut aussi changer de taille entre deux.
+        let Some((i, de)) = self.prise else { return };
+        if i == id && p != de {
+            let c = v.coin();
+            v.deplace(pt(c.x + (p.0 - de.0) as f32, c.y + (p.1 - de.1) as f32));
+            self.prise = Some((id, p));
             self.suit_epingle(f);
         }
     }

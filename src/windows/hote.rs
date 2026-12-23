@@ -12,7 +12,7 @@ use super::*;
 use crate::app::{
     App, Effet, Ev, EvDefile, EvFilm, Fen, Genre, OrdreDefile, OrdreFilm, Pour, Systeme,
 };
-use crate::geo::{Pt, Rect};
+use crate::geo::{pt, Pt, Rect};
 use crate::ui::{Curseur, Entrees, Touche};
 use std::cell::{Cell, RefCell};
 use std::collections::{BTreeMap, HashMap};
@@ -938,6 +938,19 @@ impl Hote {
             }
             Effet::Place(f, pose) => {
                 if let Some(w) = self.fenetres.get_mut(&f) {
+                    if pose.genre == Genre::Epingle {
+                        let (de, vers) = (&w.pose, &pose);
+                        let (dx, dy) = ((de.r.x - vers.r.x) as f32, (de.r.y - vers.r.y) as f32);
+                        // La souris reste au même point du bureau.
+                        w.souris = w
+                            .souris
+                            .map(|s| pt((s.x * de.k + dx) / vers.k, (s.y * de.k + dy) / vers.k));
+                        if (de.r.l, de.r.h) != (vers.r.l, vers.r.h) {
+                            // Juste après une image de Windows : la nouvelle place et le nouveau
+                            // dessin tombent dans la suivante.
+                            let _ = unsafe { DwmFlush() };
+                        }
+                    }
                     let _ = w.surface.taille(pose.r.l as u32, pose.r.h as u32);
                     ETATS.with(|e| {
                         if let Some(e) = e.borrow_mut().get_mut(&f) {

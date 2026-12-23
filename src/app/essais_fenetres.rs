@@ -403,6 +403,60 @@ fn une_epingle_qu_on_zoome_tient_dans_sa_fenetre() {
     }
 }
 
+#[test]
+fn une_epingle_se_tire_en_plein_zoom_sans_sauter() {
+    let mut h = Hote::new("epingle-tire");
+    let i = Pixels::uni(600, 400, hex(0x3366CC)).partage();
+    assert!(h.app.epingle(Source::de(i), None));
+    h.tourne();
+    h.attend(0.5);
+    let f = *h.ouvertes.first().unwrap();
+    let coin = |h: &Hote| match h.app.vues.get(&f) {
+        Some(Vue::Epingle(v)) => v.coin(),
+        _ => panic!("fermée"),
+    };
+    // Le pointeur, sur le bureau, et la souris dans la fenêtre du moment.
+    let geste = |h: &mut Hote, p: (i32, i32), molette: f32, appui: bool, bouton: bool| {
+        let r = h.app.poses[&f].r;
+        h.app.pointeur = p;
+        h.t += 0.016;
+        h.passe(
+            f,
+            Entrees {
+                souris: Some(pt((p.0 - r.x) as f32, (p.1 - r.y) as f32)),
+                molette: pt(0.0, molette),
+                appui,
+                bouton,
+                ..Default::default()
+            },
+        );
+    };
+    let p = h.app.poses[&f].r.centre();
+    geste(&mut h, p, 0.0, false, false);
+    for _ in 0..4 {
+        geste(&mut h, p, 96.0, false, false);
+    }
+    geste(&mut h, p, 0.0, true, true);
+    let mut avant = coin(&h);
+    for n in 1..=12 {
+        geste(&mut h, (p.0 + 10 * n, p.1), 0.0, false, true);
+        let c = coin(&h);
+        assert!(
+            (c.x - avant.x).abs() < 30.0,
+            "un saut : {avant:?} puis {c:?}"
+        );
+        avant = c;
+    }
+    // Tenue sans bouger, elle ne se redessine plus.
+    let fin = (p.0 + 120, p.1);
+    for _ in 0..200 {
+        geste(&mut h, fin, 0.0, false, true);
+    }
+    h.app.sales.clear();
+    geste(&mut h, fin, 0.0, false, true);
+    assert!(!h.app.sales.contains(&f), "rien à redessiner");
+}
+
 fn bilan(h: &Hote, nom: &str) -> BilanFilm {
     let chemin = h.app.dossier_films().join(nom);
     let _ = std::fs::create_dir_all(h.app.dossier_films());
