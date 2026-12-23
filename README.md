@@ -91,6 +91,10 @@ Tous se changent dans Réglages › Raccourcis.
 | Éditeur | `A` `R` `T` `N` `P` `H` `B` `G` | Flèche, forme, texte, numéro, stylo, surligneur, flou, gomme |
 | Éditeur | `F` | Fond |
 | Éditeur | `Ctrl + Z`, `Ctrl + Y` | Annuler, rétablir |
+| Éditeur | `Maj + clic`, `Ctrl + A` | Choisir plusieurs annotations |
+| Éditeur | `Entrée`, `Maj + Entrée` | Poser le texte, aller à la ligne |
+| Éditeur | Molette, `Ctrl + 0`, `Ctrl + 1` | Zoomer, image entière, taille réelle |
+| Éditeur | `Espace` tenu, bouton du milieu | Déplacer l'image |
 | Éditeur | `Ctrl + C` | Copier sans fermer |
 | Éditeur | `Ctrl + S`, `Ctrl + Maj + S` | Enregistrer, Enregistrer sous… |
 | Pipette | Molette, `Tab` | Changer de format |

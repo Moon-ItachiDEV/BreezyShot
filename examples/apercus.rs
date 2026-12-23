@@ -767,7 +767,7 @@ fn main() {
                 }
                 _ => b.joue(t, 0.1, &mut f),
             };
-            v.push(b.image(&p, t, None).taille(860, 600 * t.1 as u32 / 600));
+            v.push(b.image(&p, t, None).taille(t.0 as u32, t.1 as u32));
         }
         planche("historique", &v, 2);
     }

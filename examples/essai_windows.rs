@@ -112,6 +112,7 @@ mod essai {
             ("molette", Banc::molette),
             ("sombre", Banc::sombre),
             ("echelle", Banc::echelle),
+            ("ecrans", Banc::ecrans),
         ];
         for (nom, f) in TOUS {
             if a.len() > 2 && !a[2..].iter().any(|x| x == nom) {
@@ -1082,8 +1083,14 @@ mod essai {
                 attend(400, || plein_ecran(pid, &self.ecran))
             });
             self.verifie("la 0.8.5 tourne", ok, "");
-            touches(&[VK_ESCAPE]);
-            dors(1500);
+            // Son écran figé couvrirait l'installateur, et sa page met un moment à écouter.
+            let ok = attend(8000, || {
+                dors(400);
+                touches(&[VK_ESCAPE]);
+                attend(400, || !plein_ecran(pid, &self.ecran))
+            });
+            self.verifie("elle est au repos", ok, "");
+            dors(1000);
 
             self.exe = programme;
             let mut i = self.commande(&[]).spawn().expect("installateur");
@@ -1364,7 +1371,13 @@ mod essai {
 
         /// Chaque fenêtre, telle qu'elle est.
         fn tour(&mut self, nom: &str) {
-            let mire = Mire::new();
+            let e = self.ecran;
+            let mire = Mire::en(e.x + 220, e.y + 180);
+            let ecarte = || {
+                souris(e.x + 5, e.y + 5);
+                dors(200);
+            };
+            ecarte();
             self.lance();
             let _ = self.commande(&[]).status();
             dors(900);
@@ -1372,8 +1385,7 @@ mod essai {
             touches(&[VK_ESCAPE]);
             dors(400);
             let z = rect_px(mire.r.x + 21, mire.r.y + 53, 377, 211);
-            souris(5, 5);
-            dors(200);
+            ecarte();
             let modele = gel::par_windows(&z);
             let avant = sequence();
             touches(&[VK_CONTROL, VK_SHIFT, VIRTUAL_KEY(b'1' as u16)]);
@@ -1406,8 +1418,7 @@ mod essai {
             // Le contour d'un film reste dehors : les quatre bords de la zone sont intacts, hors
             // du disque du décompte.
             let z = rect_px(mire.r.x + 21, mire.r.y + 320, 420, 60);
-            souris(5, 5);
-            dors(200);
+            ecarte();
             let vierge = gel::par_windows(&z);
             self.fait("video");
             self.zone(z);
@@ -1440,7 +1451,7 @@ mod essai {
                 self.dit("l'écran reste à sa taille");
             }
             for p in [125, 150] {
-                if !echelle(p) {
+                if !echelle(0, p) {
                     self.dit(format!("Windows refuse l'échelle {p} %"));
                     continue;
                 }
@@ -1453,7 +1464,97 @@ mod essai {
                 (self.ecran, self.k) = (e.r, e.k);
                 self.tour(&format!("echelle-{p}"));
             }
-            echelle(100);
+            echelle(0, 100);
+        }
+
+        /// Les autres écrans, s'il y en a : chacun à sa place et à son échelle.
+        fn ecrans(&mut self) {
+            let n = gel::ecrans().len();
+            if n < 2 {
+                return self.dit("un seul écran");
+            }
+            for n in 1..n {
+                echelle(n, [125, 150][(n - 1) % 2]);
+            }
+            dors(2500);
+            let tous = gel::ecrans();
+            self.dit(format!("{tous:?}"));
+            for e in &tous[1..] {
+                (self.ecran, self.k) = (e.r, e.k);
+                self.tour(&format!("ecran-{}", e.num));
+            }
+
+            // Une zone sur un écran, le plein écran sur l'autre, sans relancer l'app.
+            let (a, b) = (tous[0].r, tous[1].r);
+            let mires = [a, b].map(|r| Mire::en(r.x + 220, r.y + 180));
+            (self.ecran, self.k) = (a, tous[0].k);
+            self.lance();
+            souris(b.x + 5, b.y + 5);
+            dors(200);
+            let modele = gel::par_windows(&b);
+            let avant = sequence();
+            touches(&[VK_CONTROL, VK_SHIFT, VIRTUAL_KEY(b'2' as u16)]);
+            let i = self.image_copiee(avant);
+            let memes = i.as_ref().zip(modele.as_ref()).map(|(i, m)| {
+                let ecarts = i.o.chunks(4).zip(m.o.chunks(4)).filter(|c| c.0 != c.1);
+                (i.l == m.l && i.h == m.h).then(|| ecarts.count())
+            });
+            self.verifie(
+                "le plein écran suit le pointeur",
+                matches!(memes, Some(Some(n)) if n < 4000),
+                format!("{memes:?} pixels d'écart"),
+            );
+            dors(1200);
+            touches(&[VK_CONTROL, VK_SHIFT, VIRTUAL_KEY(b'1' as u16)]);
+            let voiles = |b: &Banc| {
+                let l = b.fenetres();
+                tous.iter().filter(|e| l.contains(&e.r)).count()
+            };
+            let ok = attend(3000, || voiles(self) == tous.len());
+            let n = voiles(self);
+            self.verifie("un voile sur chaque écran", ok, n);
+            dors(600);
+            self.photo("ecrans-voile-1");
+            self.ecran = b;
+            self.photo("ecrans-voile-2");
+            touches(&[VK_ESCAPE]);
+            attend(3000, || voiles(self) == 0);
+
+            // Une épingle passe d'un écran à l'autre.
+            (self.ecran, self.k) = (b, tous[1].k);
+            let z = rect_px(mires[1].r.x + 20, mires[1].r.y + 80, 300, 200);
+            touches(&[VK_CONTROL, VK_SHIFT, VIRTUAL_KEY(b'1' as u16)]);
+            self.zone(z);
+            dors(1100);
+            let c = self.carte(z.l, z.h);
+            self.rond(c, 2);
+            let avant = self.fenetres();
+            clic();
+            let neuve = || self.fenetres().into_iter().find(|r| !avant.contains(r));
+            attend(3000, || neuve().is_some());
+            if let Some(e) = neuve() {
+                let (de, vers) = (e.centre(), a.centre());
+                souris(de.0, de.1);
+                dors(200);
+                bouton(true);
+                for i in 1..=24 {
+                    let part = |a: i32, b: i32| a + (b - a) * i / 24;
+                    souris(part(de.0, vers.0), part(de.1, vers.1));
+                    dors(16);
+                }
+                bouton(false);
+                dors(700);
+            }
+            let f = self.fenetres();
+            let ok = f.iter().any(|r| {
+                let c = r.centre();
+                r.h < 500 && (c.0 - a.centre().0).abs() < 40 && (c.1 - a.centre().1).abs() < 40
+            });
+            self.verifie("une épingle change d'écran", ok, format!("{f:?}"));
+            self.ecran = a;
+            self.photo("ecrans-epingle");
+            self.arrete();
+            drop(mires);
         }
 
         /// La même épreuve pour deux versions de l'app : lancement, mémoire de tous ses
@@ -2035,7 +2136,7 @@ mod essai {
 
     /// L'échelle de l'écran, comme dans Paramètres › Affichage. Windows ne documente pas ces deux
     /// demandes (-3 et -4) : si elles échouent, l'essai le dit et passe.
-    fn echelle(pour_cent: i32) -> bool {
+    fn echelle(rang: usize, pour_cent: i32) -> bool {
         const PAS: [i32; 12] = [100, 125, 150, 175, 200, 225, 250, 300, 350, 400, 450, 500];
         const ACTIFS: u32 = 2;
         unsafe {
@@ -2052,12 +2153,12 @@ mod essai {
                 modes.as_mut_ptr(),
                 std::ptr::null_mut(),
             );
-            // La carte et l'écran sont en tête du premier chemin.
-            let (a, b, c) = (
-                chemins[0] as i32,
-                (chemins[0] >> 32) as i32,
-                chemins[1] as i32,
-            );
+            if rang >= n as usize {
+                return false;
+            }
+            // La carte et l'écran sont en tête de chaque chemin.
+            let p = &chemins[rang * 9..];
+            let (a, b, c) = (p[0] as i32, (p[0] >> 32) as i32, p[1] as i32);
             let mut lu = [-3, 32, a, b, c, 0, 0, 0];
             if DisplayConfigGetDeviceInfo(lu.as_mut_ptr()) != 0 {
                 return false;
@@ -2223,6 +2324,9 @@ mod essai {
     }
     impl Mire {
         fn new() -> Mire {
+            Mire::en(220, 180)
+        }
+        fn en(x: i32, y: i32) -> Mire {
             unsafe {
                 let m = GetModuleHandleW(None).unwrap();
                 let c = WNDCLASSW {
@@ -2238,8 +2342,8 @@ mod essai {
                     w!("Mire"),
                     w!("Compte rendu"),
                     WS_OVERLAPPEDWINDOW | WS_VISIBLE,
-                    220,
-                    180,
+                    x,
+                    y,
                     640,
                     420,
                     None,
@@ -2250,7 +2354,7 @@ mod essai {
                 .unwrap();
                 let _ = SetForegroundWindow(h);
                 pompe();
-                let r = gel::cadre_reel(h).unwrap_or(rect_px(220, 180, 640, 420));
+                let r = gel::cadre_reel(h).unwrap_or(rect_px(x, y, 640, 420));
                 Mire { h, r }
             }
         }

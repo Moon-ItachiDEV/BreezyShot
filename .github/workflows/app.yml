@@ -158,6 +158,53 @@ jobs:
             & app/examples/essai_windows.exe --mesure 'neuve' app/breezyshot.exe
           }
 
+  # Le temps d'un essai : deux écrans de plus, par un pilote d'écran virtuel.
+  ecrans:
+    name: Plusieurs écrans
+    needs: compile
+    runs-on: windows-latest
+    timeout-minutes: 15
+    defaults:
+      run:
+        shell: pwsh
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: essais
+          path: app
+      - name: Deux écrans de plus
+        timeout-minutes: 4
+        run: |
+          Invoke-WebRequest https://www.amyuni.com/downloads/usbmmidd_v2.zip -OutFile ecrans.zip
+          Expand-Archive ecrans.zip ecrans
+          $o = Get-ChildItem ecrans -Recurse -Filter deviceinstaller64.exe | Select-Object -First 1
+          Push-Location $o.DirectoryName
+          Get-ChildItem
+          Get-ChildItem *.cat, *.sys, *.dll, *.exe | Get-AuthenticodeSignature | Format-Table Status, Path, { $_.SignerCertificate.Subject }
+          $c = (Get-ChildItem *.cat | Get-AuthenticodeSignature | Select-Object -First 1).SignerCertificate
+          $s = [Security.Cryptography.X509Certificates.X509Store]::new('TrustedPublisher', 'LocalMachine')
+          $s.Open('ReadWrite'); $s.Add($c); $s.Close()
+          & ./deviceinstaller64.exe install usbmmidd.inf usbmmidd
+          & ./deviceinstaller64.exe enableidd 1
+          & ./deviceinstaller64.exe enableidd 1
+          Pop-Location
+          Start-Sleep 6
+          DisplaySwitch.exe /extend
+          Start-Sleep 6
+          Get-CimInstance Win32_VideoController | Format-Table Name, Status, CurrentHorizontalResolution
+      - name: Jouer l'app
+        run: |
+          New-Item -ItemType Directory -Force resultats | Out-Null
+          & app/examples/essai_windows.exe app/breezyshot.exe resultats ecrans
+      - name: Images des essais
+        if: always()
+        run: |
+          foreach ($f in Get-ChildItem resultats -Filter *.jpg | Sort-Object Name) {
+            "=====IMAGE $($f.Name)"
+            [Convert]::ToBase64String([IO.File]::ReadAllBytes($f.FullName), 'InsertLineBreaks')
+          }
+          "=====FIN"
+
   publier:
     name: Version d'essai (pré-version GitHub)
     # Quand main avance et que tout est vert, l'exe qui vient de passer les essais devient la

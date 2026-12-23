@@ -70,6 +70,15 @@ Les coordonnées de l'écran sont des pixels réels (`RectPx`) ; celles des vues
 - **Défilante** : chaque vue est recalée sur la précédente au pixel près. L'en-tête, le pied et le
   menu fixes ne sont gardés qu'une fois.
 
+Un film ou une page en cours a l'écran pour lui : les autres captures attendent. Le verrouillage de
+la session, la veille ou 30 minutes de pause arrêtent le film, qui est gardé.
+
+## L'éditeur
+
+Un seul à la fois ; la capture suivante attend dans une file. Ses sorties (copier, enregistrer,
+épingler, glisser) passent l'une après l'autre : fermer, quitter ou ouvrir la suivante se fait quand
+la dernière a abouti, et demande d'abord si des annotations ne sont sorties nulle part.
+
 ## Règles
 
 - `windows` ne s'importe que dans `src/windows/`, et rien d'autre n'a de `cfg` par système que
@@ -92,6 +101,7 @@ Les coordonnées de l'écran sont des pixels réels (`RectPx`) ; celles des vues
 | Aperçu de chaque fenêtre | Linux, macOS | `cargo run --example apercus [section]` |
 | Essais réels | Windows | `essai_windows <breezyshot.exe> <dossier> [scénario…]` |
 | Mesures | Windows | `essai_windows --mesure <nom> <breezyshot.exe>` |
+| Mise à jour | Windows | `essai_windows … migration`, l'ancien exe dans `BREEZYSHOT_ANCIENNE` |
 
 `BREEZYSHOT_DOSSIER_ESSAI=<dossier>` déplace réglages, images, journal, registre et programmes dans
 ce dossier : l'app installée n'est pas touchée.
