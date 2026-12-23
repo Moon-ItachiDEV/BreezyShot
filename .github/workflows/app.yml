@@ -90,6 +90,10 @@ jobs:
             scenarios: texte video gif defilante
           - nom: installation
             scenarios: navigateur installe
+          - nom: suites
+            scenarios: epingle breezy pause molette
+          - nom: thème et échelle
+            scenarios: sombre echelle
     defaults:
       run:
         shell: pwsh
@@ -129,13 +133,7 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          # Seule la dernière version Tauri sert de repère : la publication ne la supprime pas.
-          gh release download v0.8.5-essai --repo $env:GITHUB_REPOSITORY --pattern '*.exe' --dir ancienne
-          Get-ChildItem ancienne/*.exe | Rename-Item -NewName breezyshot.exe
-          foreach ($tour in 1..2) {
-            & app/examples/essai_windows.exe --mesure '0.8.5' ancienne/breezyshot.exe
-            & app/examples/essai_windows.exe --mesure 'neuve' app/breezyshot.exe
-          }
+          & app/examples/essai_windows.exe --mesure repos app/breezyshot.exe
 
   publier:
     name: Version d'essai (pré-version GitHub)

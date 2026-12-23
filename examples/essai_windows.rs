@@ -12,9 +12,13 @@ fn main() {
 
 #[cfg(windows)]
 mod essai {
-    use breezyshot::geo::{rect_px, RectPx};
-    use breezyshot::modele::formats;
+    use breezyshot::couleur::hex;
+    use breezyshot::editeur::document::{Corps, Document, Objet};
+    use breezyshot::geo::{rect, rect_px, RectPx};
+    use breezyshot::modele::reglages::Coin;
+    use breezyshot::modele::{breezy, formats};
     use breezyshot::pixels::Pixels;
+    use breezyshot::vues::vignettes::Vignettes;
     use breezyshot::windows::gel;
     use std::path::{Path, PathBuf};
     use std::process::{Child, Command};
@@ -40,6 +44,8 @@ mod essai {
         rapport: Vec<String>,
         echecs: usize,
         ecran: RectPx,
+        /// Échelle de l'écran : 1 à 100 %.
+        k: f32,
     }
 
     fn dors(ms: u64) {
@@ -67,8 +73,13 @@ mod essai {
                 .first()
                 .map(|e| e.r)
                 .unwrap_or(rect_px(0, 0, 1024, 768)),
+            k: 1.0,
         };
         if mesure {
+            if a[1] == "repos" {
+                b.repos();
+                return;
+            }
             b.mesure(&a[1]);
             return;
         }
@@ -86,6 +97,12 @@ mod essai {
             ("defilante", Banc::defilante),
             ("navigateur", Banc::navigateur),
             ("installe", Banc::installe),
+            ("epingle", Banc::epingle),
+            ("breezy", Banc::breezy),
+            ("pause", Banc::pause),
+            ("molette", Banc::molette),
+            ("sombre", Banc::sombre),
+            ("echelle", Banc::echelle),
         ];
         for (nom, f) in TOUS {
             if a.len() > 2 && !a[2..].iter().any(|x| x == nom) {
@@ -922,6 +939,351 @@ mod essai {
 
         /// La même épreuve pour deux versions de l'app : lancement, mémoire de tous ses
         /// processus, temps entre la touche et l'écran figé.
+        // -------------------------------------------------------- épingles, .breezy, thème, échelle
+
+        /// Où est la vignette d'une capture de `l` × `h`.
+        fn carte(&self, l: i32, h: i32) -> RectPx {
+            let v = self.fenetres().into_iter().max_by_key(|r| r.h);
+            let (v, k) = (v.unwrap_or(self.ecran), self.k);
+            let taille = (v.l as f32 / k, v.h as f32 / k);
+            let r = Vignettes::cible(Coin::BasGauche, taille, l as u32, h as u32);
+            let px = |x: f32| (x * k).round() as i32;
+            rect_px(v.x + px(r.x), v.y + px(r.y), px(r.l), px(r.h))
+        }
+        /// Un des boutons ronds de la vignette, compté depuis la droite.
+        fn rond(&self, c: RectPx, n: i32) {
+            souris(c.x + c.l / 2, c.y + c.h / 2);
+            dors(350);
+            let px = |x: i32| (x as f32 * self.k) as i32;
+            souris(c.droite() - px(25 + 36 * n), c.y + px(25));
+            dors(250);
+        }
+        fn image_copiee(&self, avant: u32) -> Option<Pixels> {
+            attend(5000, || {
+                sequence() != avant && presse_papiers("PNG").is_some()
+            });
+            (sequence() != avant)
+                .then(|| presse_papiers("PNG"))
+                .flatten()
+                .and_then(|o| formats::lire_png(&o))
+        }
+
+        fn epingle(&mut self) {
+            let mire = Mire::new();
+            self.lance();
+            let z = rect_px(mire.r.x + 20, mire.r.y + 80, 300, 200);
+            touches(&[VK_CONTROL, VK_SHIFT, VIRTUAL_KEY(b'1' as u16)]);
+            self.zone(z);
+            dors(1100);
+            let c = self.carte(z.l, z.h);
+            self.rond(c, 2);
+            self.photo("epingle-bouton");
+            let avant = self.fenetres();
+            clic();
+            let neuve = || self.fenetres().into_iter().find(|r| !avant.contains(r));
+            let ok = attend(3000, || neuve().is_some());
+            let Some(e) = neuve() else {
+                return self.verifie("la capture s'épingle", ok, format!("{avant:?}"));
+            };
+            self.verifie("la capture s'épingle", ok, format!("{e:?}"));
+            let (x, y) = e.centre();
+            souris(x, y);
+            dors(500);
+            self.photo("epingle");
+            clic();
+            for _ in 0..4 {
+                roule(1);
+                dors(60);
+            }
+            dors(500);
+            self.photo("epingle-agrandie");
+            touche(VK_MENU, true);
+            for _ in 0..5 {
+                roule(-1);
+                dors(60);
+            }
+            touche(VK_MENU, false);
+            dors(500);
+            self.photo("epingle-transparente");
+            let s = sequence();
+            touches(&[VK_CONTROL, VIRTUAL_KEY(b'C' as u16)]);
+            let i = self.image_copiee(s).map(|i| (i.l as i32, i.h as i32));
+            self.verifie(
+                "Ctrl+C copie l'épingle entière",
+                i == Some((z.l, z.h)),
+                format!("{i:?}"),
+            );
+            dors(400);
+            let n = self.fenetres().len();
+            touches(&[VK_ESCAPE]);
+            let ok = attend(2000, || self.fenetres().len() < n);
+            self.verifie(
+                "Échap ferme l'épingle",
+                ok,
+                format!("{:?}", self.fenetres()),
+            );
+            drop(mire);
+        }
+
+        fn breezy(&mut self) {
+            let mut p = Pixels::uni(640, 400, hex(0xEAF2FB));
+            p.colle(&Pixels::uni(300, 180, hex(0x3C7DD9)), 280, 160);
+            let mut d = Document::new(640, 400);
+            d.ajoute(Objet::new(
+                Corps::Rectangle {
+                    r: rect(60.0, 60.0, 220.0, 120.0),
+                    plein: true,
+                    arrondi: 0.0,
+                },
+                hex(0xE5484D),
+                1,
+                1.0,
+            ));
+            let f = self.essai.join("croquis.breezy");
+            let o = breezy::ecrire(&p, &d.json()).expect("fichier .breezy");
+            let _ = std::fs::write(&f, o);
+            // L'app est fermée : le fichier la lance.
+            self.app = self.commande(&[&f.to_string_lossy()]).spawn().ok();
+            let ok = attend(8000, || grande(&self.fenetres()).is_some());
+            self.verifie(
+                "un .breezy ouvre l'éditeur",
+                ok,
+                format!("{:?}", self.fenetres()),
+            );
+            dors(900);
+            self.photo("breezy");
+            let s = sequence();
+            touches(&[VK_CONTROL, VIRTUAL_KEY(b'C' as u16)]);
+            let i = self.image_copiee(s);
+            let c = i.as_ref().map(|i| (i.l, i.h, i.lire(100, 100)));
+            self.verifie(
+                "l'annotation est revenue",
+                c == Some((640, 400, Some(hex(0xE5484D)))),
+                format!("{c:?}"),
+            );
+            touches(&[VK_ESCAPE]);
+            dors(800);
+            let f = self.essai.join("abime.breezy");
+            let _ = std::fs::write(&f, b"PK\x03\x04 pas une archive");
+            let _ = self.commande(&[&f.to_string_lossy()]).status();
+            dors(900);
+            self.photo("breezy-abime");
+        }
+
+        fn pause(&mut self) {
+            let page = Page::new(rect_px(200, 160, 560, 460), 3000);
+            self.lance();
+            self.fait("video");
+            self.zone(rect_px(220, 230, 400, 300));
+            anime(&page, 4600);
+            let Some(p) = self.fenetres().into_iter().find(|r| r.h == 132) else {
+                return self.verifie("la pilule est là", false, format!("{:?}", self.fenetres()));
+            };
+            // De droite à gauche : arrêter, pause, micro.
+            let (x, y) = (p.droite() - 66, p.y + 66);
+            souris(x - 36, y);
+            dors(300);
+            clic();
+            anime(&page, 2500);
+            self.photo("pause");
+            clic();
+            anime(&page, 1200);
+            souris(x, y);
+            dors(200);
+            clic();
+            attend(9000, || !self.fichiers("mp4").is_empty());
+            let relu = self.fichiers("mp4").first().map(|p| relit(p));
+            match relu {
+                Some(Ok((duree, images, _, son))) => self.verifie(
+                    "la pause ne se voit pas dans le film",
+                    (1.8..4.6).contains(&duree),
+                    format!("{duree:.2} s, {images} images, {son}"),
+                ),
+                e => self.verifie(
+                    "le film en pause se relit",
+                    false,
+                    format!("{:?}", e.map(|e| e.err())),
+                ),
+            }
+            // Un film annulé avant son départ ne laisse rien.
+            self.fait("video");
+            self.zone(rect_px(220, 230, 400, 300));
+            dors(1200);
+            touches(&[VK_ESCAPE]);
+            dors(1500);
+            let n = self.fichiers("mp4").len();
+            self.verifie(
+                "annulé pendant le décompte, rien ne reste",
+                n == 1,
+                format!("{n}"),
+            );
+        }
+
+        fn molette(&mut self) {
+            const H: i32 = 1800;
+            let page = Page::new(rect_px(180, 140, 560, 500), H);
+            self.lance();
+            self.fait("defilante");
+            let z = page.contenu();
+            self.zone(rect_px(z.x, z.y, z.l, z.h));
+            dors(700);
+            let avant = sequence();
+            // Un pas en arrière, puis jusqu'en bas, à la main.
+            for n in 0..60 {
+                roule(if n == 3 { 1 } else { -1 });
+                dors(110);
+                if sequence() != avant {
+                    break;
+                }
+            }
+            dors(300);
+            self.photo("molette");
+            touches(&[VK_RETURN]);
+            let i = self.image_copiee(avant);
+            let d = i.as_ref().map(|i| (i.l, i.h));
+            self.verifie(
+                "la page se recolle à la molette",
+                d.is_some_and(|d| d.1 as i32 == H),
+                format!("{d:?} pour {} x {H}", z.l),
+            );
+            if let Some(i) = i {
+                let faux = (0..i.h as i32 / BANDE)
+                    .filter(|b| rang(&i, b * BANDE + BANDE / 2) != Some(*b))
+                    .count();
+                self.verifie(
+                    "aucune ligne perdue ni répétée",
+                    faux == 0,
+                    format!("{faux}"),
+                );
+            }
+        }
+
+        /// Chaque fenêtre, telle qu'elle est.
+        fn tour(&mut self, nom: &str) {
+            let mire = Mire::new();
+            self.lance();
+            let _ = self.commande(&[]).status();
+            dors(900);
+            self.photo(&format!("{nom}-barre"));
+            touches(&[VK_ESCAPE]);
+            dors(400);
+            let z = rect_px(mire.r.x + 21, mire.r.y + 53, 377, 211);
+            souris(5, 5);
+            dors(200);
+            let modele = gel::par_windows(&z);
+            let avant = sequence();
+            touches(&[VK_CONTROL, VK_SHIFT, VIRTUAL_KEY(b'1' as u16)]);
+            self.zone(z);
+            let i = self.image_copiee(avant);
+            self.verifie(
+                "la zone est copiée au pixel près",
+                i.is_some() && i.as_ref().map(|i| &i.o) == modele.as_ref().map(|i| &i.o),
+                format!("{:?}", i.as_ref().map(|i| (i.l, i.h))),
+            );
+            dors(1000);
+            let c = self.carte(z.l, z.h);
+            self.rond(c, 3);
+            self.photo(&format!("{nom}-vignette"));
+            clic();
+            let ok = attend(4000, || grande(&self.fenetres()).is_some());
+            self.verifie("Annoter ouvre l'éditeur", ok, "");
+            dors(900);
+            self.photo(&format!("{nom}-editeur"));
+            touches(&[VK_ESCAPE]);
+            dors(700);
+            for f in ["reglages", "historique"] {
+                self.fait(f);
+                attend(3000, || grande(&self.fenetres()).is_some());
+                dors(900);
+                self.photo(&format!("{nom}-{f}"));
+                touches(&[VK_ESCAPE]);
+                dors(600);
+            }
+            // Le contour d'un film reste dehors : la première et la dernière ligne sont intactes.
+            self.fait("video");
+            let z = rect_px(mire.r.x + 21, mire.r.y + 303, 380, 60);
+            self.zone(z);
+            dors(1500);
+            self.photo(&format!("{nom}-film"));
+            let bord = gel::par_windows(&z).map(|p| {
+                let (c, bas) = (p.lire(0, 0), p.h as i32 - 1);
+                (0..p.l as i32).all(|x| p.lire(x, 0) == c && p.lire(x, bas) == c)
+            });
+            self.verifie(
+                "le contour reste hors du film",
+                bord == Some(true),
+                format!("{bord:?}"),
+            );
+            touches(&[VK_ESCAPE]);
+            dors(800);
+            self.arrete();
+            drop(mire);
+        }
+        fn sombre(&mut self) {
+            self.regle(r#"{"version":9,"animations":"normales","theme":"sombre"}"#);
+            self.tour("sombre");
+        }
+        fn echelle(&mut self) {
+            if !taille_ecran(1920, 1080) {
+                self.dit("l'écran reste à sa taille");
+            }
+            for p in [125, 150] {
+                if !echelle(p) {
+                    self.dit(format!("Windows refuse l'échelle {p} %"));
+                    continue;
+                }
+                dors(2500);
+                let Some(e) = gel::ecrans().into_iter().next() else {
+                    continue;
+                };
+                self.dit(format!("échelle demandée {p} % : {e:?}"));
+                (self.ecran, self.k) = (e.r, e.k);
+                self.tour(&format!("echelle-{p}"));
+            }
+            echelle(100);
+        }
+
+        fn repos(&mut self) {
+            let _mire = Mire::new();
+            for f in ["ctw", "-", "c", "t", "w", "ctw", "-"] {
+                self.prepare("repos");
+                let app = self
+                    .commande(&["--discret"])
+                    .env("BREEZYSHOT_REPOS", f)
+                    .spawn()
+                    .expect("app");
+                let pid = app.id();
+                dors(1500);
+                let mut l = Vec::new();
+                for n in 0..5 {
+                    if n > 0 {
+                        dors(8000);
+                    }
+                    let t = Instant::now();
+                    touches_vite(&[VK_CONTROL, VK_SHIFT, VIRTUAL_KEY(b'1' as u16)]);
+                    if attend(3000, || plein_ecran(pid, &self.ecran)) {
+                        l.push(t.elapsed().as_secs_f64() * 1000.0);
+                    }
+                    relache(&[VK_CONTROL, VK_SHIFT, VIRTUAL_KEY(b'1' as u16)]);
+                    dors(350);
+                    touches(&[VK_ESCAPE]);
+                    attend(3000, || !plein_ecran(pid, &self.ecran));
+                    dors(450);
+                }
+                dors(500);
+                let (p, w) = memoire_de(pid);
+                println!("REPOS {f} : {l:.0?} ms, {p:.1} Mo prives, {w:.1} Mo residents");
+                let _ = self.commande(&["--quitter"]).status();
+                dors(800);
+                let mut app = app;
+                let _ = app.kill();
+                if let Ok(j) =
+                    std::fs::read_to_string(self.essai.join("local/Journal/breezyshot.log"))
+                {
+                    println!("{j}");
+                }
+            }
+        }
         fn mesure(&mut self, nom: &str) {
             self.prepare("mesure");
             // Chacune part de ses propres réglages d'origine.
@@ -1431,6 +1793,84 @@ mod essai {
             SendInput(&[e], size_of::<INPUT>() as i32);
         }
     }
+    /// Un cran de molette, vers le haut ou vers le bas.
+    fn roule(n: i32) {
+        unsafe {
+            let mut e = INPUT {
+                r#type: INPUT_MOUSE,
+                ..Default::default()
+            };
+            e.Anonymous.mi.dwFlags = MOUSEEVENTF_WHEEL;
+            e.Anonymous.mi.mouseData = (n * 120) as u32;
+            SendInput(&[e], size_of::<INPUT>() as i32);
+        }
+    }
+
+    fn taille_ecran(l: u32, h: u32) -> bool {
+        let m = DEVMODEW {
+            dmSize: size_of::<DEVMODEW>() as u16,
+            dmPelsWidth: l,
+            dmPelsHeight: h,
+            dmFields: DM_PELSWIDTH | DM_PELSHEIGHT,
+            ..Default::default()
+        };
+        unsafe { ChangeDisplaySettingsW(Some(&m), CDS_TYPE(0)) == DISP_CHANGE_SUCCESSFUL }
+    }
+
+    #[link(name = "user32")]
+    extern "system" {
+        fn GetDisplayConfigBufferSizes(quoi: u32, chemins: *mut u32, modes: *mut u32) -> i32;
+        fn QueryDisplayConfig(
+            quoi: u32,
+            n: *mut u32,
+            chemins: *mut u64,
+            m: *mut u32,
+            modes: *mut u64,
+            sujet: *mut u32,
+        ) -> i32;
+        fn DisplayConfigGetDeviceInfo(p: *mut i32) -> i32;
+        fn DisplayConfigSetDeviceInfo(p: *mut i32) -> i32;
+    }
+
+    /// L'échelle de l'écran, comme dans Paramètres › Affichage. Windows ne documente pas ces deux
+    /// demandes (-3 et -4) : si elles échouent, l'essai le dit et passe.
+    fn echelle(pour_cent: i32) -> bool {
+        const PAS: [i32; 12] = [100, 125, 150, 175, 200, 225, 250, 300, 350, 400, 450, 500];
+        const ACTIFS: u32 = 2;
+        unsafe {
+            let (mut n, mut m) = (0u32, 0u32);
+            GetDisplayConfigBufferSizes(ACTIFS, &mut n, &mut m);
+            // 72 octets par chemin, 64 par mode.
+            let mut chemins = vec![0u64; n as usize * 9 + 9];
+            let mut modes = vec![0u64; m as usize * 8 + 8];
+            QueryDisplayConfig(
+                ACTIFS,
+                &mut n,
+                chemins.as_mut_ptr(),
+                &mut m,
+                modes.as_mut_ptr(),
+                std::ptr::null_mut(),
+            );
+            // La carte et l'écran sont en tête du premier chemin.
+            let (a, b, c) = (
+                chemins[0] as i32,
+                (chemins[0] >> 32) as i32,
+                chemins[1] as i32,
+            );
+            let mut lu = [-3, 32, a, b, c, 0, 0, 0];
+            if DisplayConfigGetDeviceInfo(lu.as_mut_ptr()) != 0 {
+                return false;
+            }
+            // L'échelle se compte depuis celle que Windows conseille.
+            let conseillee = -lu[5];
+            let Some(voulue) = PAS.iter().position(|p| *p == pour_cent) else {
+                return false;
+            };
+            let mut mis = [-4, 24, a, b, c, voulue as i32 - conseillee];
+            DisplayConfigSetDeviceInfo(mis.as_mut_ptr()) == 0
+        }
+    }
+
     pub fn bouton(bas: bool) {
         unsafe {
             let mut e = INPUT {

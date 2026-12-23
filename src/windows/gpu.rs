@@ -96,10 +96,18 @@ impl Gpu {
     }
 
     /// Rend à la carte ce que l'app ne montre plus.
-    pub fn repose(&self) {
+    pub fn repose(&self, c: bool, t: bool) {
         unsafe {
-            self.d2d.ClearResources(0);
-            if let Ok(d) = self.d3d.cast::<IDXGIDevice3>() {
+            if c {
+                self.d2d.ClearResources(0);
+            }
+            if let Ok(d) = self.d3d.cast::<IDXGIDevice3>().and_then(|d| {
+                if t {
+                    Ok(d)
+                } else {
+                    Err(windows::core::Error::empty())
+                }
+            }) {
                 d.Trim();
             }
         }

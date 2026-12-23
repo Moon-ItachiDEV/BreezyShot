@@ -1093,8 +1093,14 @@ impl Hote {
 
     /// Plus rien à l'écran : la mémoire retourne à Windows.
     fn repose(&mut self) {
-        self.peintre.range(0);
-        self.gpu.repose();
+        let f = std::env::var("BREEZYSHOT_REPOS").unwrap_or("ctw".into());
+        if f.contains('c') {
+            self.peintre.range(0);
+        }
+        self.gpu.repose(f.contains('c'), f.contains('t'));
+        if !f.contains('w') {
+            return;
+        }
         unsafe {
             let _ = SetProcessWorkingSetSizeEx(
                 GetCurrentProcess(),
