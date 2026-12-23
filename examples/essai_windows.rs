@@ -878,10 +878,15 @@ mod essai {
             let ok = attend(15_000, || !pose.exists());
             dors(1300);
             self.photo("desinstallation-finie");
+            let dossier = self.essai.join("programmes/BreezyShot");
+            let reste: Vec<_> = [&lien, &dossier, &pose]
+                .into_iter()
+                .filter(|p| p.exists())
+                .collect();
             self.verifie(
                 "tout est retiré",
-                ok && !lien.exists() && !self.essai.join("programmes/BreezyShot").exists(),
-                "",
+                ok && reste.is_empty(),
+                format!("{reste:?}"),
             );
             self.verifie(
                 "les réglages restent",

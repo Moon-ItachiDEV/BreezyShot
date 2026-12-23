@@ -970,11 +970,11 @@ fn main() {
                 }
                 1 => {
                     b.joue(t, 0.4, &mut f);
-                    b.clique(t, pt(588.0, 607.0), &mut f);
+                    b.clique(t, pt(618.0, 609.0), &mut f);
                     b.joue(t, 0.6, &mut f)
                 }
                 2 => {
-                    b.clique(t, pt(751.0, 24.0), &mut f);
+                    b.clique(t, pt(714.0, 29.0), &mut f);
                     b.joue(t, 0.6, &mut f)
                 }
                 3 => {
@@ -986,7 +986,7 @@ fn main() {
                     b.joue(t, 0.5, &mut |u| vue.peindre(u))
                 }
                 4 => {
-                    b.e.souris = Some(pt(60.0, 73.0));
+                    b.e.souris = Some(pt(75.0, 70.0));
                     b.passe(t, &mut f);
                     b.passe(t, &mut f);
                     b.e.appui = true;

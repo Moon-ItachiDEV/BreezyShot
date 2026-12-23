@@ -208,7 +208,7 @@ fn numero(t: &mut Toile, f: &dyn Polices, o: &Objet, n: usize) {
     t.texte(&m, c.x - m.l / 2.0, c.y - m.h / 2.0, sur(o.couleur));
 }
 
-/// Peint l'image, ses masques, ses annotations et le voile des projecteurs, en pixels de
+/// Peint l'image, ses masques, le voile des projecteurs et les annotations, en pixels de
 /// l'image.
 pub fn peindre(t: &mut Toile, f: &dyn Polices, doc: &Document, base: &Image, rendus: &mut Rendus) {
     let tout = rect(0.0, 0.0, doc.l as f32, doc.h as f32);
@@ -232,6 +232,8 @@ fn annotations(t: &mut Toile, f: &dyn Polices, doc: &Document, base: &Image, ren
             t.image_de(image, None, zone.en_rect(), 0.0, 1.0, Filtre::Net);
         }
     }
+    // Sous les annotations : la flèche et le mot qui expliquent restent vifs.
+    voile(t, doc, tout);
     for o in doc.objets.iter() {
         let opaque = o.opacite > 0.995;
         match &o.corps {
@@ -263,7 +265,6 @@ fn annotations(t: &mut Toile, f: &dyn Polices, doc: &Document, base: &Image, ren
             }
         }
     }
-    voile(t, doc, tout);
     let (n, garde) = (rendus.tour, &mut rendus.garde);
     garde.retain(|_, v| v.2 + 2 >= n);
 }

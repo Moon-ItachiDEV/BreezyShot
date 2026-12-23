@@ -388,6 +388,7 @@ fn conduit(
                 // Un peu moins d'une demi-vue à la fois.
                 let un = (d / crans).max(1);
                 crans = (h * 45 / 100 / un).clamp(1, 12);
+                a.prevoit(un * crans);
             }
             Suite::Avance(_) | Suite::Immobile => {
                 arrets += 1;

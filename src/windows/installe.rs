@@ -185,6 +185,11 @@ fn meme(a: &str, b: &str) -> bool {
     let n = |t: &str| t.replace('/', "\\").to_lowercase();
     n(a) == n(b)
 }
+/// Un même fichier peut s'écrire de deux façons (`RUNNER~1`, un dossier déplacé).
+fn meme_fichier(a: &Path, b: &Path) -> bool {
+    let vrai = |p: &Path| std::fs::canonicalize(p).ok();
+    meme(&a.to_string_lossy(), &b.to_string_lossy()) || vrai(a).is_some() && vrai(a) == vrai(b)
+}
 fn ouvre_avec(exe: &Path) -> String {
     format!("\"{}\" \"%1\"", exe.display())
 }
@@ -294,6 +299,8 @@ fn ancien_cache() {
 
 fn ote() -> Result<(), String> {
     let p = places();
+    // Tant que l'exe est là, on sait si le raccourci mène bien à lui.
+    let lien_a_nous = cible_du_raccourci(&p.lien).is_some_and(|c| meme_fichier(&c, &p.exe));
     hote::ferme_l_app(ARRET)?;
     // L'exe part d'abord : s'il résiste, rien d'autre n'a bougé.
     if p.exe.exists() {
@@ -305,8 +312,7 @@ fn ote() -> Result<(), String> {
         })
         .map_err(|e| cause(&e, &p.dossier))?;
     }
-    let exe = p.exe.to_string_lossy();
-    if cible_du_raccourci(&p.lien).is_some_and(|c| meme(&c.to_string_lossy(), &exe)) {
+    if lien_a_nous {
         let _ = std::fs::remove_file(&p.lien);
     }
     registre::efface_cle(&p.cle);
