@@ -54,9 +54,15 @@ pub fn hauteur(l: u32, h: u32) -> f32 {
     (LARGEUR * h as f32 / l.max(1) as f32).clamp(104.0, 178.0)
 }
 
-/// Copie réduite pour la carte, à la définition de l'écran.
-pub fn reduite(p: &Pixels, k: f32) -> Pixels {
-    p.vignette((LARGEUR * k).ceil() as u32, (178.0 * k).ceil() as u32)
+/// Copie réduite pour la carte, à la définition de l'écran. Une image qui s'envole du bureau
+/// reste entière ; une longue page se montre par son début.
+pub fn reduite(p: &Pixels, k: f32, vole: bool) -> Pixels {
+    let (l, h) = ((LARGEUR * k).ceil() as u32, (178.0 * k).ceil() as u32);
+    if vole {
+        p.vignette(l, h)
+    } else {
+        p.apercu(l, h)
+    }
 }
 
 impl Carte {

@@ -281,7 +281,7 @@ impl App {
                 self.prises
                     .insert(id, Prise::film(b.chemin, self.maintenant()));
                 if self.reglages.vignette {
-                    let reduite = vignettes::reduite(&b.image, ecran.k).partage();
+                    let reduite = vignettes::reduite(&b.image, ecran.k, false).partage();
                     let c = Carte::new(id, reduite, self.reglages.vignette_duree, false);
                     self.montre_carte(&ecran, c.film(temps::duree(b.duree)));
                 } else if b.coupe.is_none() {

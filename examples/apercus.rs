@@ -223,7 +223,7 @@ mod banc {
     }
 
     pub fn montre(nom: &str, p: &Pixels) {
-        png(p, &format!("/tmp/apercus/{nom}.png"));
+        png(p, &format!("apercus/{nom}.png"));
         println!("{nom} {}×{}", p.l, p.h);
     }
     /// Plusieurs images côte à côte.
@@ -422,7 +422,7 @@ fn main() {
             let fine = bu.recadre(rect_px(384, 400, 1900, 260));
             let haute = bu.recadre(rect_px(2200, 500, 700, 1500));
             let c = |i, p: &Pixels| {
-                vignettes::Carte::new(i, vignettes::reduite(p, 2.0).partage(), 6, false)
+                vignettes::Carte::new(i, vignettes::reduite(p, 2.0, false).partage(), 6, false)
             };
             vue.ajoute(c(1, &haute), 0.0);
             vue.ajoute(
@@ -742,7 +742,7 @@ fn main() {
                     r.l as i32,
                     r.h as i32,
                 ));
-                vue.apercu(&r.nom, Some(q.vignette(520, 340).partage()), 0.0);
+                vue.apercu(&r.nom, Some(q.apercu(520, 340).partage()), 0.0);
             }
             let mut f = |u: &mut Ui| vue.peindre(u);
             b.joue(t, 0.7, &mut f);
@@ -1095,7 +1095,7 @@ fn main() {
                         .decale(-44.0, t.1 - 44.0 - 700.0);
                     vue.vole(
                         Envol {
-                            reduite: vignettes::reduite(&im, k).partage(),
+                            reduite: vignettes::reduite(&im, k, true).partage(),
                             image: im.partage(),
                             de: z,
                             rayon: 0.0,

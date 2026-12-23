@@ -49,19 +49,31 @@ jobs:
   compile:
     name: Compilation
     runs-on: windows-latest
-    timeout-minutes: 20
+    timeout-minutes: 30
     steps:
       - uses: actions/checkout@v4
       - uses: dtolnay/rust-toolchain@1.97.0
       - uses: Swatinem/rust-cache@v2
-      - run: cargo build --profile rapide --bin breezyshot --example essai_windows
+      - run: cargo build --release --locked --bin breezyshot --example essai_windows
       - uses: actions/upload-artifact@v4
         with:
           name: essais
           path: |
-            target/rapide/breezyshot.exe
-            target/rapide/examples/essai_windows.exe
-          retention-days: 3
+            target/release/breezyshot.exe
+            target/release/examples/essai_windows.exe
+          retention-days: 14
+      # Le même exe, lisible depuis le journal, pour l'essayer avant la fusion.
+      - name: Exe à essayer
+        if: github.ref != 'refs/heads/main'
+        shell: pwsh
+        run: |
+          $exe = [IO.File]::ReadAllBytes("$pwd/target/release/breezyshot.exe")
+          "=====EXE $((Get-FileHash target/release/breezyshot.exe).Hash)"
+          $m = [IO.MemoryStream]::new()
+          $z = [IO.Compression.GZipStream]::new($m, [IO.Compression.CompressionLevel]::SmallestSize)
+          $z.Write($exe, 0, $exe.Length); $z.Dispose()
+          [Convert]::ToBase64String($m.ToArray(), 'InsertLineBreaks')
+          "=====FIN"
 
   essais:
     name: Essais réels (${{ matrix.nom }})
@@ -117,9 +129,55 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
+          # Seule la dernière version Tauri sert de repère : la publication ne la supprime pas.
           gh release download v0.8.5-essai --repo $env:GITHUB_REPOSITORY --pattern '*.exe' --dir ancienne
           Get-ChildItem ancienne/*.exe | Rename-Item -NewName breezyshot.exe
           foreach ($tour in 1..2) {
             & app/examples/essai_windows.exe --mesure '0.8.5' ancienne/breezyshot.exe
             & app/examples/essai_windows.exe --mesure 'neuve' app/breezyshot.exe
           }
+
+  publier:
+    name: Version d'essai (pré-version GitHub)
+    # Quand main avance et que tout est vert, l'exe qui vient de passer les essais devient la
+    # pré-version « v<version>-essai ».
+    if: github.ref == 'refs/heads/main' && github.event_name == 'push'
+    needs: [commun, unites, compile, essais]
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          name: essais
+          path: exe
+      - name: Publier
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          version=$(sed -n 's/^version = "\(.*\)"/\1/p' Cargo.toml | head -1)
+          test -n "$version"
+          etiquette="v${version}-essai"
+          # Ce nom compte : « breezyshot.exe » lancerait l'app au lieu de l'installateur.
+          fichier="BreezyShot-${version}-essai.exe"
+          mv exe/breezyshot.exe "$fichier"
+          gh release delete "$etiquette" --yes --cleanup-tag || true
+          # Tant que l'ancienne étiquette existe, la nouvelle pointerait l'ancien commit.
+          for i in $(seq 1 15); do
+            gh api "repos/$GITHUB_REPOSITORY/git/refs/tags/$etiquette" >/dev/null 2>&1 || break
+            sleep 2
+          done
+          gh release create "$etiquette" "$fichier" --prerelease --target "$GITHUB_SHA" \
+            --title "BreezyShot ${version} (essai)" --notes-file docs/ESSAI.md
+          test "$(gh api "repos/$GITHUB_REPOSITORY/git/refs/tags/$etiquette" --jq .object.sha)" = "$GITHUB_SHA"
+          # Une seule pré-version native à la fois ; la 0.8.5, dernière version Tauri, reste.
+          gh api "repos/$GITHUB_REPOSITORY/releases" --paginate \
+            --jq '.[] | select(.prerelease and (.tag_name | test("^v.+-essai$"))) | .tag_name' |
+          while read -r autre; do
+            case "$autre" in
+              "$etiquette" | v0.8.5-essai) ;;
+              *) gh release delete "$autre" --yes --cleanup-tag || echo "::warning::$autre non supprimée" ;;
+            esac
+          done

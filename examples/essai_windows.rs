@@ -233,6 +233,21 @@ mod essai {
         }
 
         fn base(&mut self) {
+            // Rien à installer à côté de l'exe : tout ce qu'il charge vient avec Windows.
+            let exe = std::fs::read(&self.exe).unwrap_or_default();
+            let ailleurs: Vec<&str> = ["VCRUNTIME140", "MSVCP140", "WebView2Loader"]
+                .into_iter()
+                .filter(|d| {
+                    exe.windows(d.len())
+                        .any(|o| o.eq_ignore_ascii_case(d.as_bytes()))
+                })
+                .collect();
+            self.verifie(
+                "l'exe se suffit à lui-même",
+                ailleurs.is_empty(),
+                format!("{ailleurs:?}"),
+            );
+
             let mire = Mire::new();
             dors(300);
             self.lance();

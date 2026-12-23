@@ -51,7 +51,7 @@ impl App {
                 .and_then(|o| formats::lire_png(&o));
             let i = fait.or_else(|| {
                 let p = formats::lire_png(&std::fs::read(d.recents().join(&nom)).ok()?)?;
-                let q = p.vignette(vue::APERCU.0, vue::APERCU.1);
+                let q = p.apercu(vue::APERCU.0, vue::APERCU.1);
                 let _ = std::fs::create_dir_all(d.apercus());
                 let _ = std::fs::write(&petit, formats::png(&q, true));
                 Some(q)

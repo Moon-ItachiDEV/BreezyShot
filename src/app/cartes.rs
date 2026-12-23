@@ -77,7 +77,7 @@ impl App {
         if self.reglages.son {
             self.effets.push(Effet::Son);
         }
-        let reduite = vignettes::reduite(&image, e.k).partage();
+        let reduite = vignettes::reduite(&image, e.k, d.is_some()).partage();
         let montre = self.reglages.vignette;
         let vers = (montre && d.is_some()).then(|| {
             let p = self.pose_vignettes(&e);

@@ -1,7 +1,7 @@
 //! Images en mémoire : BGRA 8 bits, alpha prémultiplié, sans marge de fin de ligne.
 
 use crate::couleur::Couleur;
-use crate::geo::RectPx;
+use crate::geo::{rect_px, RectPx};
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::Arc;
 
@@ -93,7 +93,7 @@ impl Pixels {
         self.l as usize * 4
     }
     pub fn cadre(&self) -> RectPx {
-        crate::geo::rect_px(0, 0, self.l as i32, self.h as i32)
+        rect_px(0, 0, self.l as i32, self.h as i32)
     }
     pub fn ligne(&self, y: u32) -> &[u8] {
         let p = self.pas();
@@ -125,7 +125,7 @@ impl Pixels {
 
     /// Recopie `src` à la position donnée, sans mélange.
     pub fn colle(&mut self, src: &Pixels, x: i32, y: i32) {
-        let r = crate::geo::rect_px(x, y, src.l as i32, src.h as i32).inter(&self.cadre());
+        let r = rect_px(x, y, src.l as i32, src.h as i32).inter(&self.cadre());
         let pas = self.pas();
         for yy in r.y..r.bas() {
             let s = src.ligne((yy - y) as u32);
@@ -137,7 +137,7 @@ impl Pixels {
 
     /// Pose `src` par-dessus (alpha prémultiplié).
     pub fn pose(&mut self, src: &Pixels, x: i32, y: i32) {
-        let r = crate::geo::rect_px(x, y, src.l as i32, src.h as i32).inter(&self.cadre());
+        let r = rect_px(x, y, src.l as i32, src.h as i32).inter(&self.cadre());
         let pas = self.pas();
         for yy in r.y..r.bas() {
             let s = src.ligne((yy - y) as u32);
@@ -204,6 +204,17 @@ impl Pixels {
             (self.l as f64 * k).round().max(1.0) as u32,
             (self.h as f64 * k).round().max(1.0) as u32,
         )
+    }
+
+    /// Réduit de même ; une page bien plus haute que la place se montre par son début.
+    pub fn apercu(&self, l: u32, h: u32) -> Pixels {
+        let place = (self.l as u64 * h as u64 / l as u64).max(1) as i32;
+        if self.h as i64 > place as i64 * 3 {
+            self.recadre(rect_px(0, 0, self.l as i32, place))
+                .vignette(l, h)
+        } else {
+            self.vignette(l, h)
+        }
     }
 
     /// Flou gaussien approché par trois moyennes glissantes.
@@ -533,7 +544,6 @@ pub fn masque_ombre(l: usize, h: usize, rayon: f32, sigma: f32, c: Couleur) -> (
 mod tests {
     use super::*;
     use crate::couleur::hex;
-    use crate::geo::rect_px;
 
     fn damier(l: u32, h: u32) -> Pixels {
         let mut p = Pixels::new(l, h);
