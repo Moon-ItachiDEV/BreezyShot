@@ -56,6 +56,25 @@ jobs:
       - uses: dtolnay/rust-toolchain@1.97.0
       - uses: Swatinem/rust-cache@v2
       - run: cargo build --release --locked --bin breezyshot --example essai_windows
+      # Un exe non signé qui écoute le clavier et lit l'écran : autant savoir ce qu'en pense
+      # l'antivirus de Windows, avec ses définitions du jour.
+      - name: Antivirus
+        shell: pwsh
+        timeout-minutes: 6
+        run: |
+          $ErrorActionPreference = 'Continue'
+          $mp = "$env:ProgramFiles\Windows Defender\MpCmdRun.exe"
+          if (-not (Test-Path $mp)) { "::warning::Pas d'antivirus sur cette machine"; exit 0 }
+          Start-Service WinDefend -ErrorAction SilentlyContinue
+          Set-MpPreference -SubmitSamplesConsent NeverSend -ErrorAction SilentlyContinue
+          & $mp -SignatureUpdate | Select-Object -Last 2
+          Get-MpComputerStatus -ErrorAction SilentlyContinue |
+            Format-List AMServiceEnabled, AntivirusEnabled, AntivirusSignatureLastUpdated
+          $dit = & $mp -Scan -ScanType 3 -File "$pwd\target\release\breezyshot.exe" -DisableRemediation | Out-String
+          $dit
+          if ($dit -match 'found [1-9]\d* threat|Threat  *:') { "::error::L'antivirus signale l'exe"; exit 1 }
+          if ($dit -notmatch 'found no threats') { "::warning::L'antivirus n'a pas pu lire l'exe" }
+          exit 0
       - uses: actions/upload-artifact@v4
         with:
           name: essais
