@@ -4,236 +4,176 @@
 
 # BreezyShot
 
-**Outil de capture d'écran rapide, natif et hors ligne pour Windows 11** *(macOS ensuite)* — dans l'esprit de CleanShot X.  
-Propulsé par **Tauri 2** : un cœur en **Rust**, une interface web pure **sans bundler**.
+**Capture d'écran pour Windows 11, écrite entièrement en Rust.**
 
-[![CI App](https://github.com/Moon-ItachiDEV/BreezyShot/actions/workflows/app.yml/badge.svg)](https://github.com/Moon-ItachiDEV/BreezyShot/actions/workflows/app.yml)
+[![CI](https://github.com/Moon-ItachiDEV/BreezyShot/actions/workflows/app.yml/badge.svg)](https://github.com/Moon-ItachiDEV/BreezyShot/actions/workflows/app.yml)
 [![Version](https://img.shields.io/github/v/release/Moon-ItachiDEV/BreezyShot?include_prereleases&label=version&color=FF7E6B)](https://github.com/Moon-ItachiDEV/BreezyShot/releases)
-[![Plateforme](https://img.shields.io/badge/Windows%2011-natif-0067C0?logo=windows11&logoColor=white)](https://github.com/Moon-ItachiDEV/BreezyShot/releases)
-[![Stack](https://img.shields.io/badge/Tauri%202%20%2B%20Rust-sans%20bundler-DEA584?logo=rust&logoColor=white)](#architecture)
+[![Windows 11](https://img.shields.io/badge/Windows%2011-natif-0067C0)](https://github.com/Moon-ItachiDEV/BreezyShot/releases)
+[![Rust](https://img.shields.io/badge/Rust-100%20%25-DEA584?logo=rust&logoColor=white)](docs/ARCHITECTURE.md)
 [![Licence](https://img.shields.io/badge/Licence-FSL--1.1--MIT-2ea44f)](LICENSE.md)
 
-[Fonctionnalités](#fonctionnalités) · [Installation](#installation) · [Raccourcis clavier](#raccourcis-clavier) · [Architecture](#architecture) · [Développement](#développement) · [Licence](#licence)
+[Fonctions](#fonctions) · [Installer](#installer) · [Raccourcis](#raccourcis) · [Mesures](#mesures) · [Développement](#développement) · [Licence](#licence)
 
 </div>
 
 ---
 
-## Pourquoi BreezyShot ?
+BreezyShot fige l'écran, vous laisse choisir, et met l'image dans le presse-papiers. Une vignette
+propose la suite : enregistrer, annoter, épingler, ou glisser l'image vers une autre application.
 
-- **Instantané & natif** — Capture par gel d'écran natif, gestion multi-écran **Per-Monitor DPI V2** au pixel physique près, chargement différé des DLL Windows (`winmm`, Media Foundation) et zéro surcharge inutile au repos.
-- **100 % hors ligne & respectueux de la vie privée** — Aucun accès réseau, aucune télémétrie, aucun compte requis. Ni images, ni contenu du presse-papiers, ni texte OCR/QR ne sont jamais écrits dans le journal.
-- **Éditeur complet prêt à partager** — Annotations vectorielles non destructives, gomme au pixel, flèches courbées, masquage de secrets, projecteur et **fond d'éditeur** (dégradés, couleur unie, marges, coins arrondis, ombre portée).
-- **Conception stricte & vérifiée** — Interface web ES modules pure sans bundler, frontières de modules contrôlées automatiquement par test d'architecture ([`tests/architecture.rs`](app/coeur/tests/architecture.rs)), plus de 1 300 tests Rust, 17 suites Playwright/Node et 15 essais Windows de bout en bout.
+L'app n'embarque pas de navigateur : ses fenêtres sont dessinées par elle-même avec Direct2D.
+Elle n'utilise jamais le réseau, ne demande pas de compte, et son journal ne contient ni image, ni
+texte lu, ni contenu du presse-papiers.
 
----
+## Fonctions
 
-## Fonctionnalités
+**Capturer**
+- Zone, fenêtre (coins arrondis gardés), plein écran, dernière zone.
+- Pipette : la couleur d'un pixel, en `#RRGGBB`, `rgb()` ou `hsl()`.
+- Retardateur de 3, 5 ou 10 secondes, pointeur dans l'image, icônes du bureau masquées.
+- Barre de capture en haut de l'écran, menu près de l'horloge, `Impr. écran` et `Win + Maj + S`
+  au choix.
 
-### Captures & flux quotidien
+**Annoter**
+- Flèches droites ou courbées, formes, texte, numéros, stylo, surligneur, gomme au pixel.
+- Pixeliser, flouter ou masquer un détail ; projecteur ; recadrage.
+- Fond en dégradé ou en couleur unie, avec marge, coins arrondis et ombre.
 
-- **Modes de capture** : Zone (avec loupe de précision), Plein écran, Fenêtre (coins arrondis Windows 11 préservés), Refaire la dernière zone et **Pipette de couleur** (loupe 15 × 15 au pixel exact, copie en `#RRGGBB`, `rgb()` ou `hsl()` en un clic).
-- **Épingler à l'écran** : ouvrez une capture depuis la vignette, l'éditeur ou l'historique dans une fenêtre flottante toujours au premier plan — sans bordure, déplaçable, redimensionnable à la molette, opacité réglable (`Alt + molette`), copie (`Ctrl + C`) et fermeture au double-clic ou à `Échap` *(jusqu'à 12 captures simultanées)*.
-- **Barre de capture « Galet »** : accès rapide en haut de l'écran au lancement manuel, avec pipette et retardateur intégré (`3`, `5` ou `10 s`).
-- **Vignette interactive** : aperçu flottant configurable, copie, enregistrement, annotation, épinglage à l'écran, suppression annulable et **glisser-déposer direct** vers n'importe quelle application.
-- **Personnalisation complète** : formats **PNG, JPG et WebP**, modèle de nommage, capture du pointeur, **masquage automatique des icônes du bureau** pendant le plein écran et l'enregistrement vidéo/GIF, son de capture (« Goutte »), ouverture directe dans l'éditeur, raccourcis configurables (y compris la touche `Impr. écran` et le raccourci par défaut de Windows 11 `Win + Maj + S`), thème clair / sombre / système et lancement avec Windows.
+**Garder sous la main**
+- Vignette après chaque capture, avec glisser-déposer vers les autres applications.
+- Captures épinglées au-dessus des fenêtres, à agrandir ou à rendre transparentes.
+- PNG, JPG ou WebP, avec le dossier et le nom de votre choix.
 
-### Éditeur d'annotation
+**Avec la licence Pro**, dans la même app :
 
-- **Outils d'annotation** : Flèche (droite ou courbée à la poignée centrale), Formes (Rectangle, Ellipse, Ligne), Texte, Numéros auto-incrémentés, Stylo, Surligneur.
-- **Confidentialité & mise en valeur** : Masques **Pixeliser**, **Flouter** et **Bloc noir** (opaque sans fuite), **Projecteur** (rectangle ou ovale) et **Gomme** au pixel sur les encres.
-- **Fond d'éditeur (`F`)** : habillage instantané avec 6 dégradés ou couleur unie libre, 3 tailles de marge (`32`, `56`, `88 px`), coins arrondis (`0`, `12`, `20 px`) et ombre portée, identique à l'aperçu comme à l'export.
-- **Productivité** : recadrage par équerres, historique Annuler / Rétablir sur 200 pas, copie directe (`Ctrl + C`), enregistrement rapide (`Ctrl + S`), Enregistrer sous… (`Ctrl + Maj + S`), épinglage à l'écran et glisser-déposer de l'image annotée.
-
-### Fonctions Pro *(licence hors ligne)*
-
-Toutes les fonctionnalités Pro vivent dans le même exécutable et se débloquent hors ligne via une clé signée **Ed25519** dans **Réglages › Général › Licence** *(une clé d'essai publique est disponible dans [`essais/licence-essai.txt`](essais/licence-essai.txt))*.
-
-| Fonction | Description |
+| | |
 | --- | --- |
-| **Historique** | Les 50 dernières captures consultables instantanément : copier, enregistrer, annoter, épingler à l'écran, glisser-déposer et annuler une suppression (`Ctrl + Z`). |
-| **Copier le texte (OCR & QR)** | Extraction de texte par `Windows.Media.Ocr` (sur l'écran ou dans l'éditeur) et décodage automatique des QR codes (liens sûrs, Wi-Fi, texte). |
-| **Capture défilante** | Défilement automatique (UI Automation) avec reprise à la molette et assemblage continu jusqu'à `16 384 px` de haut. |
-| **Vidéo MP4 & GIF** | Enregistrement H.264 (Media Foundation) ou GIF optimisé, avec micro, son système (WASAPI loopback) et anneaux de clics visibles. |
-| **Fichiers `.breezy`** | Enregistrement et réouverture de captures modifiables conservant l'image d'origine, les annotations et le fond. |
+| Historique | Les 50 dernières captures, à copier, annoter, épingler ou glisser. |
+| Copier le texte | Le texte d'une zone ou d'une image, et les QR codes. Lu sur l'ordinateur. |
+| Capture défilante | Une page entière, qui défile seule ou à la molette, jusqu'à 16 000 px de haut. |
+| Vidéo et GIF | MP4 (H.264) avec le son de l'ordinateur et le micro, ou GIF. |
+| Fichiers `.breezy` | L'image et ses annotations, à rouvrir et à modifier plus tard. |
 
----
+La licence est vérifiée hors ligne. Avant la 1.0, une licence d'essai est donnée dans
+[`essais/licence-essai.txt`](essais/licence-essai.txt) : Réglages › Général › Licence.
 
-## Installation
+## Installer
 
-1. Téléchargez la dernière version d'essai depuis la page **[Releases](https://github.com/Moon-ItachiDEV/BreezyShot/releases)**.
-2. Lancez le fichier `.exe` téléchargé *(il fait office d'installateur autonome ; Windows SmartScreen peut demander confirmation car les versions d'essai ne sont pas encore signées)*.
-3. Cliquez sur **Installer**.
+1. Prenez le fichier `.exe` de la dernière [version](https://github.com/Moon-ItachiDEV/BreezyShot/releases).
+2. Ouvrez-le, puis **Installer**. Les versions d'essai ne sont pas signées : Windows peut demander
+   une confirmation.
 
-Pour désinstaller proprement : **Paramètres Windows › Applications › Applications installées › BreezyShot**.  
-Un guide complet de prise en main est disponible dans [`docs/ESSAI.md`](docs/ESSAI.md).
+Rien d'autre à installer, et pas de droits d'administrateur. Pour retirer l'app : Paramètres ›
+Applications › Applications installées.
 
----
+## Raccourcis
 
-## Raccourcis clavier
+Tous se changent dans Réglages › Raccourcis.
 
-### Raccourcis globaux par défaut (Windows)
-
-Tous les raccourcis sont modifiables à chaud dans **Réglages › Raccourcis**. Sous Windows 11, vous pouvez également y choisir si la touche **`Impr. écran`** et le raccourci système **`Win + Maj + S`** ouvrent **l'Outil Capture de Windows** ou **BreezyShot** (Zone, Barre de capture, Plein écran, Fenêtre, Pipette, etc.) — sans redémarrage ni modification permanente de l'Explorateur.
-
-| Action | Raccourci par défaut | Portée |
+| Action | Raccourci | |
 | --- | --- | --- |
-| Capturer une zone | `Ctrl + Maj + 1` *(ou `Impr. écran` / `Win + Maj + S` au choix)* | Gratuit |
-| Capturer le plein écran | `Ctrl + Maj + 2` | Gratuit |
-| Capturer une fenêtre | `Ctrl + Maj + 3` | Gratuit |
-| Refaire la dernière zone | `Ctrl + Maj + 4` | Gratuit |
-| Pipette de couleur | `Ctrl + Maj + C` | Gratuit |
+| Zone | `Ctrl + Maj + 1` | |
+| Plein écran | `Ctrl + Maj + 2` | |
+| Fenêtre | `Ctrl + Maj + 3` | |
+| Dernière zone | `Ctrl + Maj + 4` | |
+| Pipette | `Ctrl + Maj + C` | |
 | Capture défilante | `Ctrl + Maj + 5` | Pro |
-| Enregistrer une vidéo (MP4) | `Ctrl + Maj + 6` | Pro |
-| Enregistrer un GIF | `Ctrl + Maj + 7` | Pro |
-| Copier le texte (OCR / QR) | `Ctrl + Maj + T` | Pro |
-| Ouvrir l'historique | `Ctrl + Maj + H` | Pro |
-
-### Dans l'éditeur & les fenêtres flottantes
-
-| Raccourci / Geste | Action |
-| --- | --- |
-| `F` *(éditeur)* | Ouvrir / fermer le panneau **Fond** |
-| `Ctrl + Z` / `Ctrl + Y` *(éditeur)* | Annuler / Rétablir |
-| `Ctrl + C` *(éditeur / épinglé)* | Copier dans le presse-papiers sans fermer |
-| `Ctrl + S` / `Ctrl + Maj + S` *(éditeur)* | Enregistrer / Enregistrer sous… |
-| `Molette` / `Tab` / `C` / `F` *(pipette)* | Changer le format (`#RRGGBB`, `rgb()`, `hsl()`) |
-| `Flèches` *(pipette)* | Ajuster le prélèvement au pixel près |
-| `Molette` / `Alt + molette` *(épinglé)* | Redimensionner / régler l'opacité (`25 %–100 %`) |
-| `0` *(épinglé)* | Réinitialiser la taille et l'opacité à `100 %` |
-| `Double-clic` ou `Échap` *(épinglé)* | Fermer la capture épinglée |
-
----
-
-## Ligne de commande & diagnostic
-
-L'exécutable fonctionne en **instance unique** : une seconde invocation relaie l'ordre à l'instance en cours.
-
-| Commande | Comportement |
-| --- | --- |
-| `breezyshot.exe` | Lance l'application et ouvre la barre de capture (ou l'ouvre dans l'instance active). |
-| `breezyshot.exe --discret` | Démarre silencieusement dans la zone de notification (utilisé au démarrage de Windows). |
-| `breezyshot.exe --capturer <mode>` | Lance une capture (`zone`, `plein_ecran`, `fenetre`, `derniere_zone`, `pipette`, `texte`, `defilante`, `video`, `gif`). |
-| `breezyshot.exe <fichier>.breezy` | Rouvre un fichier `.breezy` dans l'éditeur. |
-| `breezyshot.exe --quitter` | Ferme proprement l'instance en cours. |
-| `breezyshot.exe --desinstaller` | Lance la désinstallation. |
-
-- **Réglages** : `%APPDATA%\BreezyShot\reglages.json`
-- **Journal** : `%LOCALAPPDATA%\BreezyShot\Journal\breezyshot.log` *(rotation 5 × 1 Mo)*
-- **Bac à sable d'essai** : définir `BREEZYSHOT_DOSSIER_ESSAI` redirige réglages, journaux et images dans ce dossier.
-
----
-
-## Architecture
-
-Le projet sépare strictement l'orchestration, la logique pure et les appels système. Une règle vérifiée automatiquement par [`app/coeur/tests/architecture.rs`](app/coeur/tests/architecture.rs) interdit tout couplage direct entre modules métiers et confine tout le code spécifique à l'OS dans `systeme/`.
-
-```mermaid
-flowchart LR
-  UI["app/interface/ (WebView2, ES modules sans bundler)"] <-->|IPC Tauri| APP["application/ (Orchestrateur & automate d'états)"]
-  APP --> MOD["Modules purs (capture, sortie, reglages, raccourcis, fenetres, texte, defilement, film, installation, droits, licence)"]
-  APP --> SYS["systeme/ (Windows API, GDI, DXGI, WASAPI, Media Foundation, UIA, OCR)"]
-  MOD --> SYS
-```
+| Vidéo | `Ctrl + Maj + 6` | Pro |
+| GIF | `Ctrl + Maj + 7` | Pro |
+| Copier le texte | `Ctrl + Maj + T` | Pro |
+| Historique | `Ctrl + Maj + H` | Pro |
 
 <details>
-<summary><strong>Arborescence détaillée du dépôt</strong></summary>
+<summary><strong>Dans l'éditeur, la pipette et les épingles</strong></summary>
 
-```text
-.github/workflows/app.yml      CI GitHub Actions (Windows, macOS, Chromium) et pré-versions
-app/
-  package.json                 Fige uniquement Tauri CLI et Playwright (aucun bundler)
-  coeur/                       Crate Rust `breezyshot` & configuration Tauri
-    src/
-      application/             Automate d'états, journal, arguments, icône/menu, gestes
-                               (éditeur, historique, défilante, film, captures épinglées)
-      capture/                 Géométrie, découpe, fenêtres arrondies, couleur/pipette, pointeur
-      sortie/                  Presse-papiers, PNG/JPG/WebP, historique, glisser, archives .breezy
-      reglages/                Modèle, validation, lecture/écriture atomique
-      raccourcis/              Raccourcis globaux et touches d'annulation
-      fenetres/                Placement et cycle de vie des fenêtres Tauri (dont epingle.rs)
-      texte/                   Préparation OCR et décodage QR (rqrr)
-      defilement/              Recalage et assemblage de la capture défilante
-      film/                    Horloge, diff d'images, encodage GIF et mixage audio
-      installation/            Logique pure de l'installateur et désinstallateur
-      droits.rs & licence/     Contrôle des fonctions Pro et vérification Ed25519 hors ligne
-      systeme/                 Façade OS unique (`windows.rs`, `autre.rs`, sous-modules natifs)
-    tests/architecture.rs      Vérification statique des dépendances et frontières OS
-  interface/                   Pages web natives sans bundler
-    commun/                    Jetons CSS générés (`jetons.css`), thème, pictogrammes
-    barre/  menu/  selection/  vignette/  epingle/  editeur/  historique/  reglages/
-    defilante/  film/  installateur/
-design/                        Jetons du design system (`jetons*.json`) et icônes Moulinet
-outils/generer-jetons.mjs      Générateur et vérificateur de `app/interface/commun/jetons.css`
-essais/                        15 scénarios PowerShell Windows + 17 suites Playwright/Node (`pages/`)
-docs/                          Contrat technique (`ARCHITECTURE.md`), suivi (`TRAVAIL-VALIDE.md`), guide (`ESSAI.md`)
-```
+| Où | Geste | Effet |
+| --- | --- | --- |
+| Éditeur | `A` `R` `T` `N` `P` `H` `B` `G` | Flèche, forme, texte, numéro, stylo, surligneur, flou, gomme |
+| Éditeur | `F` | Fond |
+| Éditeur | `Ctrl + Z`, `Ctrl + Y` | Annuler, rétablir |
+| Éditeur | `Maj + clic`, `Ctrl + A` | Choisir plusieurs annotations |
+| Éditeur | `Entrée`, `Maj + Entrée` | Poser le texte, aller à la ligne |
+| Éditeur | Molette, `Ctrl + 0`, `Ctrl + 1` | Zoomer, image entière, taille réelle |
+| Éditeur | `Espace` tenu, bouton du milieu | Déplacer l'image |
+| Éditeur | `Ctrl + C` | Copier sans fermer |
+| Éditeur | `Ctrl + S`, `Ctrl + Maj + S` | Enregistrer, Enregistrer sous… |
+| Pipette | Molette, `Tab` | Changer de format |
+| Pipette | Flèches | Avancer d'un pixel |
+| Épingle | Molette, `Alt + molette` | Taille, transparence |
+| Épingle | `0` | Revenir à la taille d'origine |
+| Épingle | Double-clic, `Échap` | Fermer |
 
 </details>
 
-Pour les spécifications complètes, le protocole IPC et les contrats de chaque module, consultez [`docs/ARCHITECTURE.md`](docs/ARCHITECTURE.md) et [`docs/TRAVAIL-VALIDE.md`](docs/TRAVAIL-VALIDE.md).
+<details>
+<summary><strong>En ligne de commande</strong></summary>
 
----
+L'app tourne en un seul exemplaire : un second lancement passe l'ordre au premier.
+
+| Commande | Effet |
+| --- | --- |
+| `breezyshot.exe` | Ouvre l'app et la barre de capture. |
+| `breezyshot.exe --discret` | Démarre sans rien ouvrir (au démarrage de Windows). |
+| `breezyshot.exe --capturer <mode>` | `zone`, `plein_ecran`, `fenetre`, `derniere_zone`, `pipette`, `texte`, `defilante`, `video` ou `gif`. |
+| `breezyshot.exe image.breezy` | Rouvre un fichier modifiable. |
+| `breezyshot.exe --quitter` | Ferme l'app. |
+| `breezyshot.exe --desinstaller` | Retire l'app. |
+
+Les réglages sont dans `%APPDATA%\BreezyShot\reglages.json`, le journal dans
+`%LOCALAPPDATA%\BreezyShot\Journal\breezyshot.log`.
+
+</details>
+
+## Mesures
+
+La 0.9 est une réécriture complète. Face à la 0.8.5, dernière version avec Tauri et WebView2, sur
+la même machine et avec la même épreuve :
+
+| | 0.8.5 | 0.9.0 |
+| --- | --- | --- |
+| Taille de l'exe | 14,6 Mo | 3,4 Mo |
+| Processus | 10 | 1 |
+| Mémoire au repos | 175 Mo | 4 Mo |
+| Processeur au repos | environ 1 % | 0 % |
+| Du lancement à la première capture | 0,9 à 1,4 s | 0,5 s |
+| Du raccourci à l'écran figé | 23 à 34 ms | 12 à 19 ms |
+
+Médianes de huit épreuves. Elles se rejouent à chaque envoi dans [la CI](.github/workflows/app.yml),
+sur une machine virtuelle sans carte graphique : seul l'écart compte. Pour la refaire chez vous :
+
+```powershell
+cargo build --release --example essai_windows
+target\release\examples\essai_windows.exe --mesure "0.9.0" chemin\vers\breezyshot.exe
+```
 
 ## Développement
 
-### Prérequis
-
-- **Rust** `1.97+` (`rustfmt`, `clippy`)
-- **Node.js** `22+` (`npm`)
-- **Windows 11** avec WebView2 pour la compilation de l'exécutable et les essais natifs *(les essais d'interface tournent aussi sous Linux et la vérification Rust tourne sous macOS)*
-
-### Vérifications et build Rust
+Il faut Rust, dont la version est fixée par `rust-toolchain.toml`. L'exe se construit sous Windows :
 
 ```bash
-cd app/coeur
-cargo fmt --check
-cargo clippy --locked --all-targets -- -D warnings
-cargo test --locked
+cargo build --release        # target/release/breezyshot.exe
 ```
+
+La logique, les vues et leur dessin ne dépendent pas de Windows. Sous Linux ou macOS, on peut donc
+jouer les essais et voir chaque fenêtre :
 
 ```bash
-# Construire l'exécutable autonome release (Windows)
-cd app
-npm ci
-npx tauri build --no-bundle -- --locked
-# -> app/coeur/target/release/breezyshot.exe
+cargo test --lib
+cargo run --example apercus            # toutes les fenêtres, en images, dans apercus/
+cargo run --example apercus editeur    # ou une seule
 ```
 
-### Jetons du design system
-
-```bash
-# Régénérer app/interface/commun/jetons.css après édition de design/jetons*.json
-node outils/generer-jetons.mjs
-
-# Vérifier que jetons.css est synchronisé
-node outils/generer-jetons.mjs --verifier
-```
-
-### Essais automatisés
-
-```bash
-# 17 suites d'interface & modèle d'éditeur (Chromium / Node)
-cd app && npx playwright install chromium && cd ..
-for f in essais/pages/*.cjs; do NODE_PATH=app/node_modules node "$f"; done
-```
+Les essais réels ouvrent l'app sur un vrai bureau Windows, la pilotent à la souris et au clavier, et
+relisent ce qu'elle produit. Ils utilisent un dossier et un registre à part :
 
 ```powershell
-# 15 scénarios de bout en bout sur Windows
-pwsh essais/lancer.ps1 -Exe app/coeur/target/release/breezyshot.exe
+cargo build --release --bin breezyshot --example essai_windows
+target\release\examples\essai_windows.exe target\release\breezyshot.exe resultats
 ```
 
----
+[`docs/ARCHITECTURE.md`](docs/ARCHITECTURE.md) décrit l'organisation du code et ses règles.
 
 ## Licence
 
-Distribué sous licence **[FSL-1.1-MIT](LICENSE.md)** *(Functional Source License, Version 1.1, avec bascule automatique en licence **MIT** deux ans après chaque publication)*.
-
-- Utilisation libre pour un usage personnel, interne, éducatif, de recherche ou de prestations de services.
-- Seule la réutilisation dans un produit ou service commercial concurrent est exclue pendant les 2 ans suivant la sortie d'une version.
-
----
-
-<div align="center">
-  <sub>Conçu avec soin par <a href="https://github.com/Moon-ItachiDEV">Moon-ItachiDEV</a> · <a href="docs/ARCHITECTURE.md">Architecture</a> · <a href="docs/ESSAI.md">Guide d'essai</a> · <a href="https://github.com/Moon-ItachiDEV/BreezyShot/releases">Téléchargements</a></sub>
-</div>
+[FSL-1.1-MIT](LICENSE.md) : chaque version passe en licence MIT deux ans après sa sortie. D'ici là,
+tout est permis sauf en faire un produit concurrent.
