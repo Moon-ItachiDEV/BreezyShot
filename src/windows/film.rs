@@ -19,6 +19,7 @@ use windows::core::Interface;
 use windows::Win32::Foundation::{CloseHandle, HANDLE, HMODULE, POINT, RECT};
 use windows::Win32::Graphics::Direct3D::*;
 use windows::Win32::Graphics::Direct3D11::*;
+use windows::Win32::Graphics::Dwm::DwmFlush;
 use windows::Win32::Graphics::Dxgi::Common::*;
 use windows::Win32::Graphics::Dxgi::*;
 use windows::Win32::System::Com::{CoInitializeEx, COINIT_MULTITHREADED};
@@ -249,6 +250,10 @@ fn tourne(d: &DemandeFilm, dossier: &Path, nom: &str, ordres: &Receiver<OrdreFil
             }
             Ok(_) => {}
         }
+    }
+    // Le disque du décompte vient de se fermer : l'écran se recompose d'abord sans lui.
+    for _ in 0..2 {
+        let _ = unsafe { DwmFlush() };
     }
     if !vue.premiere() {
         sortie.jette();

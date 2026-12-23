@@ -116,7 +116,7 @@ jobs:
           - nom: moteurs
             scenarios: texte video gif defilante
           - nom: installation
-            scenarios: navigateur installe
+            scenarios: navigateur installe exclues
           - nom: suites
             scenarios: touches epingle breezy pause molette
           - nom: thème et échelle

@@ -2,7 +2,7 @@
 //! décide de rien, elle range ce qui arrive ; `hote` le traite quand il est libre.
 
 use super::gpu::{Gpu, Surface};
-use super::{clavier, essai, hote, large, Res};
+use super::{clavier, fenetres_exclues, hote, large, Res};
 use crate::app::{Fen, Genre, Pose};
 use crate::geo::{pt, Pt, Rect, RectPx};
 use crate::ui::{Curseur, Frappe};
@@ -189,7 +189,7 @@ impl Fenetre {
                     (&non as *const i32).cast(),
                     4,
                 );
-                if pose.genre != Genre::Epingle && !essai() {
+                if pose.genre != Genre::Epingle && fenetres_exclues() {
                     let _ = SetWindowDisplayAffinity(hwnd, WDA_EXCLUDEFROMCAPTURE);
                     if let Some(a) = aide {
                         let _ = SetWindowDisplayAffinity(a, WDA_EXCLUDEFROMCAPTURE);

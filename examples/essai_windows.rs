@@ -47,6 +47,8 @@ mod essai {
         ecran: RectPx,
         /// Échelle de l'écran : 1 à 100 %.
         k: f32,
+        /// Les fenêtres de l'app hors des captures, comme chez l'utilisateur.
+        exclues: bool,
     }
 
     /// Attend sans figer les fenêtres de l'essai : Windows remplace une fenêtre qui ne répond
@@ -85,6 +87,7 @@ mod essai {
                 .map(|e| e.r)
                 .unwrap_or(rect_px(0, 0, 1024, 768)),
             k: 1.0,
+            exclues: false,
         };
         if mesure {
             b.mesure(&a[1]);
@@ -102,6 +105,7 @@ mod essai {
             ("texte", Banc::texte),
             ("video", Banc::video),
             ("gif", Banc::gif),
+            ("exclues", Banc::exclues),
             ("defilante", Banc::defilante),
             ("navigateur", Banc::navigateur),
             ("installe", Banc::installe),
@@ -237,6 +241,9 @@ mod essai {
         fn commande(&self, args: &[&str]) -> Command {
             let mut c = Command::new(&self.exe);
             c.args(args).env("BREEZYSHOT_DOSSIER_ESSAI", &self.essai);
+            if self.exclues {
+                c.env("BREEZYSHOT_ESSAI_EXCLUES", "1");
+            }
             c
         }
         fn lance(&mut self) -> f64 {
@@ -782,7 +789,7 @@ mod essai {
             };
             let octets = std::fs::metadata(&p).map(|m| m.len()).unwrap_or(0);
             match relit(&p) {
-                Ok((duree, images, milieu, son)) => {
+                Ok((duree, images, _, milieu, son)) => {
                     self.verifie(
                         "la vidéo se relit",
                         (2.0..8.0).contains(&duree) && images as f64 >= duree * 20.0,
@@ -798,6 +805,76 @@ mod essai {
                 }
                 Err(e) => self.verifie("la vidéo se relit", false, e),
             }
+        }
+
+        /// Ce que l'app montre n'entre pas dans ce qu'elle capture.
+        fn exclues(&mut self) {
+            let dessous = Mire::en(20, 330);
+            let mire = Mire::en(380, 20);
+            // Le disque du décompte tombe sur le carré bleu.
+            let z = rect_px(mire.r.x + 75, mire.r.y + 41, 420, 200);
+            let ecarte = || {
+                souris(1000, 5);
+                dors(300);
+            };
+            for exclues in [false, true] {
+                self.exclues = exclues;
+                let mode = if exclues { "exclues" } else { "visibles" };
+                ecarte();
+                let nu = gel::par_windows(&self.ecran);
+                self.lance();
+                self.fait("video");
+                self.zone(z);
+                dors(5200);
+                touches(&[VK_CONTROL, VK_SHIFT, VIRTUAL_KEY(b'6' as u16)]);
+                attend(9000, || !self.fichiers("mp4").is_empty());
+                dors(900);
+                let film = self.fichiers("mp4").first().map(|p| relit(p));
+                let (Some(Ok((_, _, premiere, _, _))), Some(nu)) = (film, nu) else {
+                    self.verifie("le film se relit", false, mode);
+                    continue;
+                };
+                let c = rect_px(z.l / 2 - 40, z.h / 2 - 50, 80, 80);
+                let ecart = ecart(
+                    &premiere.recadre(c),
+                    &nu.recadre(c.decale(z.x - self.ecran.x, z.y - self.ecran.y)),
+                );
+                self.n += 1;
+                self.garde(&format!("{mode}-premiere-image"), &premiere);
+                self.verifie(
+                    "le décompte n'est pas dans le film",
+                    ecart < 12.0,
+                    format!("fenêtres {mode}, écart {ecart:.1}"),
+                );
+                if exclues {
+                    // La vignette du film est là, et personne ne la photographie.
+                    let v = self.carte(z.l, z.h);
+                    let attendue = nu.recadre(v.decale(-self.ecran.x, -self.ecran.y));
+                    let vue = gel::par_windows(&v);
+                    self.verifie(
+                        "la vignette n'est pas dans l'image de Windows",
+                        !self.fenetres().is_empty() && vue.is_some_and(|p| p.o == attendue.o),
+                        format!("{v:?}"),
+                    );
+                    let avant = sequence();
+                    touches(&[VK_CONTROL, VK_SHIFT, VIRTUAL_KEY(b'1' as u16)]);
+                    self.zone(v);
+                    let i = self.image_copiee(avant);
+                    self.verifie(
+                        "ni dans une capture",
+                        i.as_ref().is_some_and(|i| i.o == attendue.o),
+                        format!("{:?}", i.as_ref().map(|i| (i.l, i.h))),
+                    );
+                    if let Some(i) = i {
+                        self.n += 1;
+                        self.garde("exclues-capture", &i);
+                    }
+                }
+                self.arrete();
+                let _ = std::fs::remove_dir_all(self.essai.join("images"));
+            }
+            self.exclues = false;
+            drop((dessous, mire));
         }
 
         fn gif(&mut self) {
@@ -1319,7 +1396,7 @@ mod essai {
             attend(9000, || !self.fichiers("mp4").is_empty());
             let relu = self.fichiers("mp4").first().map(|p| relit(p));
             match relu {
-                Some(Ok((duree, images, _, son))) => self.verifie(
+                Some(Ok((duree, images, _, _, son))) => self.verifie(
                     "la pause ne se voit pas dans le film",
                     (1.8..5.6).contains(&duree),
                     format!("{duree:.2} s, {images} images, {son}"),
@@ -1849,10 +1926,25 @@ mod essai {
     }
 
     /// Durée, nombre d'images, image du milieu et présence du son.
-    fn relit(p: &Path) -> Result<(f64, usize, Pixels, String), String> {
+    /// Écart moyen entre deux images de même taille, de 0 à 255.
+    fn ecart(a: &Pixels, b: &Pixels) -> f64 {
+        if (a.l, a.h) != (b.l, b.h) {
+            return 255.0;
+        }
+        let somme: u64 =
+            a.o.iter()
+                .zip(&b.o)
+                .map(|(a, b)| a.abs_diff(*b) as u64)
+                .sum();
+        somme as f64 / a.o.len().max(1) as f64
+    }
+
+    /// Durée, nombre d'images, la première, celle du milieu, le son.
+    type Relu = (f64, usize, Pixels, Pixels, String);
+    fn relit(p: &Path) -> Result<Relu, String> {
         use windows::Win32::Media::MediaFoundation::*;
         use windows::Win32::System::Com::*;
-        let f = || -> windows::core::Result<(f64, usize, Pixels, String)> {
+        let f = || -> windows::core::Result<Relu> {
             unsafe {
                 let _ = CoInitializeEx(None, COINIT_MULTITHREADED);
                 MFStartup(MF_VERSION, MFSTARTUP_LITE)?;
@@ -1888,7 +1980,7 @@ mod essai {
                     let Some(e) = e else { continue };
                     n += 1;
                     fin = e.GetSampleTime()? + e.GetSampleDuration().unwrap_or(0);
-                    if n % 10 != 5 {
+                    if n != 1 && n % 10 != 5 {
                         continue;
                     }
                     let t = r.GetCurrentMediaType(v)?;
@@ -1919,12 +2011,10 @@ mod essai {
                     }
                     images.push(i);
                 }
-                let m = images.len() / 2;
-                let i = images
-                    .into_iter()
-                    .nth(m)
-                    .ok_or_else(windows::core::Error::empty)?;
-                Ok((fin as f64 / 1e7, n, i, son))
+                let vide = windows::core::Error::empty;
+                let premiere = images.first().cloned().ok_or_else(vide)?;
+                let milieu = images.swap_remove(images.len() / 2);
+                Ok((fin as f64 / 1e7, n, premiere, milieu, son))
             }
         };
         f().map_err(|e| format!("{:08x} {}", e.code().0, e.message()))

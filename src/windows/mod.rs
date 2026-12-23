@@ -82,6 +82,11 @@ pub fn dossier_essai() -> Option<PathBuf> {
 pub fn essai() -> bool {
     dossier_essai().is_some()
 }
+/// Les fenêtres de l'app n'entrent pas dans les captures, sauf dans un essai qui les
+/// photographie.
+pub fn fenetres_exclues() -> bool {
+    !essai() || std::env::var_os("BREEZYSHOT_ESSAI_EXCLUES").is_some()
+}
 
 /// Numéro de version de Windows (22000 : Windows 11).
 pub fn version() -> u32 {
