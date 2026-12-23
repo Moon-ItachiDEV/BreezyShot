@@ -779,7 +779,7 @@ fn main() {
             let bu = bureau(1560, 900, 1.0, false);
             let i = bu.recadre(rect_px(150, 80, 720, 420)).partage();
             let mut vue = breezyshot::vues::epingle::Epingle::new(i, (400, 300), 1.0);
-            let r = vue.fenetre(1.5);
+            let r = vue.fenetre(1.5, None);
             vue.origine = (r.x, r.y);
             let t = (r.l as f32 / 1.5, r.h as f32 / 1.5);
             let mut f = |u: &mut Ui| vue.peindre(u);

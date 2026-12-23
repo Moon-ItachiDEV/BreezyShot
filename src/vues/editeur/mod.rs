@@ -478,6 +478,7 @@ impl Editeur {
         if ui.touche(Touche::Echap) {
             if pris {
                 self.h.abandonne();
+                self.verifie_choix();
                 self.geste = Geste::Avale;
             } else if self.pioche {
                 self.pioche = false;

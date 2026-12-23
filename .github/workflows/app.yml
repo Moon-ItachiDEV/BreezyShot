@@ -57,7 +57,17 @@ jobs:
       - uses: Swatinem/rust-cache@v2
       - run: cargo build --release --locked --bin breezyshot --example essai_windows
       # Un exe non signé qui écoute le clavier et lit l'écran : autant savoir ce qu'en pense
-      # l'antivirus de Windows, avec ses définitions du jour.
+      # l'antivirus de Windows, avec ses définitions du jour si elles arrivent à temps.
+      - name: Définitions de l'antivirus
+        shell: pwsh
+        timeout-minutes: 4
+        continue-on-error: true
+        run: |
+          $ErrorActionPreference = 'Continue'
+          Start-Service WinDefend -ErrorAction SilentlyContinue
+          Set-MpPreference -SubmitSamplesConsent NeverSend -ErrorAction SilentlyContinue
+          & "$env:ProgramFiles\Windows Defender\MpCmdRun.exe" -SignatureUpdate | Select-Object -Last 2
+          exit 0
       - name: Antivirus
         shell: pwsh
         timeout-minutes: 6
@@ -65,9 +75,6 @@ jobs:
           $ErrorActionPreference = 'Continue'
           $mp = "$env:ProgramFiles\Windows Defender\MpCmdRun.exe"
           if (-not (Test-Path $mp)) { "::warning::Pas d'antivirus sur cette machine"; exit 0 }
-          Start-Service WinDefend -ErrorAction SilentlyContinue
-          Set-MpPreference -SubmitSamplesConsent NeverSend -ErrorAction SilentlyContinue
-          & $mp -SignatureUpdate | Select-Object -Last 2
           Get-MpComputerStatus -ErrorAction SilentlyContinue |
             Format-List AMServiceEnabled, AntivirusEnabled, AntivirusSignatureLastUpdated
           $dit = & $mp -Scan -ScanType 3 -File "$pwd\target\release\breezyshot.exe" -DisableRemediation | Out-String
@@ -182,7 +189,7 @@ jobs:
     # Quand main avance et que tout est vert, l'exe qui vient de passer les essais devient la
     # pré-version « v<version>-essai ».
     if: github.ref == 'refs/heads/main' && github.event_name == 'push'
-    needs: [commun, unites, compile, essais]
+    needs: [commun, unites, compile, essais, mesures]
     runs-on: ubuntu-latest
     timeout-minutes: 10
     permissions:

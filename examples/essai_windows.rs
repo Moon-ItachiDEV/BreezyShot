@@ -1198,8 +1198,21 @@ mod essai {
                 roule(1);
                 dors(60);
             }
+            // En plein mouvement comme après, la fenêtre contient toute l'image.
+            let ici = |b: &Banc| b.fenetres().into_iter().find(|r| !avant.contains(r));
+            let pendant = ici(self);
             dors(500);
             self.photo("epingle-agrandie");
+            let l = [pendant, ici(self)];
+            self.verifie(
+                "une épingle agrandie se voit en entier",
+                l.iter()
+                    .flatten()
+                    .filter(|r| r.l >= 439 && r.h >= 292)
+                    .count()
+                    == 2,
+                format!("{l:?}"),
+            );
             touche(VK_MENU, true);
             for _ in 0..5 {
                 roule(-1);

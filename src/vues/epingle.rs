@@ -16,8 +16,10 @@ const MARGE: f32 = 30.0;
 const RAYON: f32 = 8.0;
 const ZOOM: (f32, f32) = (0.1, 4.0);
 const OPACITE_MIN: f32 = 0.25;
-/// Rien ne dépasse cette taille, en pixels.
+/// Agrandie, l'image ne dépasse pas cette taille, en pixels.
 const COTE_MAX: f32 = 6000.0;
+/// Direct3D ne dessine pas de fenêtre plus grande.
+const FENETRE_MAX: f32 = 16_384.0;
 
 pub struct Epingle {
     pub image: Image,
@@ -76,14 +78,19 @@ impl Epingle {
         self.a(self.vu).origine()
     }
 
-    /// La fenêtre qu'il faut : l'image là où elle est et là où elle va, et son ombre.
-    /// Pendant un zoom elle prend de l'avance, pour ne pas changer à chaque cran.
-    pub fn fenetre(&self, k: f32) -> RectPx {
-        let mut r = self.a(self.vu).union(&self.a(self.zoom));
-        if self.large {
-            r = r.marges(r.l * 0.22, r.h * 0.22);
+    /// La fenêtre qu'il faut : l'image là où elle est et là où elle va, et son ombre. Pendant
+    /// un zoom elle prend de l'avance, et celle d'`avant` sert tant que tout y tient.
+    pub fn fenetre(&self, k: f32, avant: Option<RectPx>) -> RectPx {
+        let r = self.a(self.vu).union(&self.a(self.zoom)).gonfle(MARGE * k);
+        let juste = RectPx::de_rect(&r);
+        if !self.large {
+            return juste;
         }
-        RectPx::de_rect(&r.gonfle(MARGE * k))
+        if let Some(a) = avant.filter(|a| a.union(&juste) == *a) {
+            return a;
+        }
+        let avance = |cote: f32| (cote * 0.22).min((FENETRE_MAX - 2.0 - cote) / 2.0).max(0.0);
+        RectPx::de_rect(&r.marges(-avance(r.l), -avance(r.h)))
     }
 
     pub fn copiee(&mut self, temps: f64) {
@@ -98,7 +105,10 @@ impl Epingle {
         let mini = (56.0 / self.image.l.min(self.image.h).max(1) as f32).clamp(ZOOM.0, 1.0);
         // Une longue bande s'ouvre plus petite que cela.
         let mini = mini.min(self.depart);
-        let z = vers.clamp(mini, ZOOM.1.min(COTE_MAX / cote).max(1.0));
+        let maxi = ZOOM.1.min(COTE_MAX / cote).max(1.0);
+        // La fenêtre porte aussi l'ombre, à toutes les échelles.
+        let maxi = maxi.min((FENETRE_MAX - 10.0 * MARGE) / cote).max(mini);
+        let z = vers.clamp(mini, maxi);
         let r = self.a(self.vu);
         if let Some(p) = sous {
             // Ce qui est sous le pointeur y reste.

@@ -362,6 +362,47 @@ fn les_epingles_se_posent_se_deplacent_et_se_ferment() {
     assert!(!h.app.epingle(Source::de(image(50)), None), "douze au plus");
 }
 
+#[test]
+fn une_epingle_qu_on_zoome_tient_dans_sa_fenetre() {
+    for (l, haut, cran) in [(900, 600, 96.0), (900, 600, -96.0), (300, 16_383, 96.0)] {
+        let mut h = Hote::new("epingle-zoom");
+        let i = Pixels::uni(l, haut, hex(0x3366CC)).partage();
+        assert!(h.app.epingle(Source::de(i), None));
+        h.tourne();
+        h.attend(0.5);
+        let f = *h.ouvertes.first().unwrap();
+        let place = |h: &Hote| h.app.poses[&f].r;
+        let image = |h: &Hote| match h.app.vues.get(&f) {
+            Some(Vue::Epingle(v)) => RectPx::de_rect(&v.place()),
+            _ => panic!("fermée"),
+        };
+        let depart = image(&h);
+        let (mut vues, c) = (vec![place(&h)], milieu(&h, f));
+        for _ in 0..40 {
+            h.souris(f, c.0, c.1, false, false, false);
+            h.t += 0.03;
+            h.passe(
+                f,
+                Entrees {
+                    souris: Some(pt(c.0, c.1)),
+                    molette: pt(0.0, cran),
+                    ..Default::default()
+                },
+            );
+            let r = place(&h);
+            assert_eq!(r.union(&image(&h)), r, "{l} x {haut} : l'image est coupée");
+            assert!(r.l.max(r.h) <= 16_384, "{r:?}");
+            if vues.last() != Some(&r) {
+                vues.push(r);
+            }
+        }
+        assert!(vues.len() < 12, "{} fenêtres pour 40 crans", vues.len());
+        assert_ne!(image(&h), depart);
+        h.attend(2.5);
+        assert_eq!(place(&h), image(&h).gonfle(30), "resserrée à la fin");
+    }
+}
+
 fn bilan(h: &Hote, nom: &str) -> BilanFilm {
     let chemin = h.app.dossier_films().join(nom);
     let _ = std::fs::create_dir_all(h.app.dossier_films());
@@ -800,6 +841,48 @@ fn un_trace_revenu_a_son_depart_ne_laisse_rien() {
         assert!(editeur(&h).h.doc.objets.is_empty(), "{o}");
     }
     assert!(!editeur(&h).a_perdre());
+}
+
+#[test]
+fn un_trace_plat_reste_et_se_relit() {
+    let e = Fen::Editeur;
+    for (o, fin, reste) in [
+        ('B', 3.0, true),
+        ('B', 0.0, false),
+        ('L', 0.0, true),
+        ('R', 0.0, true),
+        ('E', 0.0, true),
+    ] {
+        let mut h = dans_l_editeur("trace-plat");
+        let c = milieu(&h, e);
+        h.touche(e, Touche::Car(o), RIEN);
+        h.souris(e, c.0, c.1, false, false, false);
+        h.souris(e, c.0, c.1, true, true, false);
+        h.souris(e, c.0 + 100.0, c.1 + 12.0, false, true, false);
+        h.souris(e, c.0 + 200.0, c.1 + fin, false, true, false);
+        h.souris(e, c.0 + 200.0, c.1 + fin, false, false, true);
+        let d = &editeur(&h).h.doc;
+        let relu = crate::editeur::document::Document::lire(&d.json(), d.l, d.h);
+        let n = (d.objets.len(), relu.objets.len());
+        let voulu = reste as usize;
+        assert_eq!(n, (voulu, voulu), "{o}, haut de {fin}");
+    }
+}
+
+#[test]
+fn echap_en_plein_trace_ne_laisse_rien_de_choisi() {
+    let mut h = dans_l_editeur("trace-echap");
+    let (e, c) = (Fen::Editeur, milieu(&h, Fen::Editeur));
+    h.touche(e, Touche::Car('A'), RIEN);
+    h.souris(e, c.0, c.1, false, false, false);
+    h.souris(e, c.0, c.1, true, true, false);
+    h.souris(e, c.0 + 60.0, c.1 + 40.0, false, true, false);
+    h.touche(e, Touche::Echap, RIEN);
+    h.souris(e, c.0 + 60.0, c.1 + 40.0, false, false, true);
+    assert!(editeur(&h).h.doc.objets.is_empty());
+    h.touche(e, Touche::Echap, RIEN);
+    h.attend(0.6);
+    assert!(!h.ouvertes.contains(&e), "le second Échap ferme");
 }
 
 #[test]

@@ -450,6 +450,9 @@ fn retrouve(
             page.avance(m, -(crans / 2).max(1));
         }
         attend(vue, ordres, Duration::from_millis(260))?;
+        if page.couverte() {
+            return Ok(false);
+        }
         if a.ajoute(vue.fond.clone()) != Suite::Perdue {
             return Ok(true);
         }

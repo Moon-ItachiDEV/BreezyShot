@@ -337,7 +337,10 @@ impl Objet {
         match &self.corps {
             Corps::Fleche { a, b, .. } | Corps::Ligne { a, b } => (*b - *a).norme() < mini,
             Corps::Rectangle { r, .. } | Corps::Ellipse { r, .. } => r.l.max(r.h) < mini,
-            Corps::Masque { r, .. } | Corps::Projecteur { r, .. } => r.l.min(r.h) < mini,
+            // Ceux-là ne couvrent rien s'ils sont plats ; fins, ils cachent encore une ligne.
+            Corps::Masque { r, .. } | Corps::Projecteur { r, .. } => {
+                r.l.max(r.h) < mini || r.l.min(r.h) < 1.0
+            }
             _ => false,
         }
     }
@@ -1209,11 +1212,10 @@ impl Objet {
             (!l.is_empty()).then_some(l)
         };
         let bouts = || Some((en("x1", "y1")?, en("x2", "y2")?));
-        let coins = || {
-            bouts()
-                .map(|(a, b)| Rect::de_points(a, b))
-                .filter(|r| r.l > 0.0 && r.h > 0.0)
-        };
+        let boite = || bouts().map(|(a, b)| Rect::de_points(a, b));
+        // Une forme plate se voit encore, son trait a une épaisseur.
+        let forme = || boite().filter(|r| r.l.max(r.h) > 0.0);
+        let coins = || boite().filter(|r| r.l.min(r.h) > 0.0);
         let corps = match texte("type") {
             "fleche" => {
                 let (a, b) = bouts()?;
@@ -1225,12 +1227,12 @@ impl Objet {
                 }
             }
             "rectangle" => Corps::Rectangle {
-                r: coins()?,
+                r: forme()?,
                 plein: oui("plein"),
                 arrondi: nombre("arrondi").unwrap_or(0.0).clamp(0.0, 400.0),
             },
             "ellipse" => Corps::Ellipse {
-                r: coins()?,
+                r: forme()?,
                 plein: oui("plein"),
             },
             "ligne" => {

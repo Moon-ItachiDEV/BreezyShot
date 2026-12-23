@@ -63,7 +63,7 @@ impl App {
             p = (p.0 + pas, p.1 + pas);
         }
         let mut v = Epingle::new(image, p, zoom);
-        let r = v.fenetre(e.k);
+        let r = v.fenetre(e.k, None);
         v.origine = (r.x, r.y);
         let f = Fen::Epingle(self.jeton());
         let pose = Pose {
@@ -86,7 +86,7 @@ impl App {
         let Some(Vue::Epingle(v)) = self.vues.get_mut(&f) else {
             return;
         };
-        let r = v.fenetre(k);
+        let r = v.fenetre(k, self.poses.get(&f).map(|p| p.r));
         v.origine = (r.x, r.y);
         let pose = Pose {
             r,
@@ -96,6 +96,8 @@ impl App {
             min: None,
         };
         self.place(f, pose);
+        // Dans la même fenêtre, l'image a pu bouger.
+        self.sales.insert(f);
     }
 
     /// Un écran est parti : ses épingles reviennent sur l'écran principal.
